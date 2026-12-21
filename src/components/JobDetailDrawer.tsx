@@ -221,7 +221,8 @@ export function JobDetailDrawer({
               { label: 'Employment', value: job.employmentType },
               { label: 'Salary', value: job.salaryRange },
               { label: 'Posting Date', value: formatDate(job.postingDate) },
-              { label: 'Last Verified', value: formatDate(job.lastVerifiedDate) },
+              { label: 'First Seen', value: formatDate(job.firstSeenAt ?? job.dateCollected) },
+              { label: 'Last Seen', value: formatDate(job.lastSeenAt ?? job.lastVerifiedDate) },
               { label: 'Status', value: job.status.toUpperCase() },
               { label: 'Source', value: job.sourceName },
             ].map((item) => (

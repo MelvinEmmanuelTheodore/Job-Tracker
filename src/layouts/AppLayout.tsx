@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CollectionMetadata, PageId } from '../types/index.ts';
-import { formatDateTime } from '../utils/format.ts';
+import { formatIST } from '../utils/format.ts';
 
 interface AppLayoutProps {
   currentPage: PageId;
@@ -134,7 +134,7 @@ export function AppLayout({
           <div className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
             {metadata?.lastSuccessfulAt ? (
               <>
-                Updated: <span className="text-slate-200">{formatDateTime(metadata.lastSuccessfulAt)}</span>
+                Updated: <span className="text-slate-200">{formatIST(metadata.lastSuccessfulAt)}</span>
                 {metadata.failedSourcesCount > 0 && (
                   <div className="mt-1 text-amber-300">
                     {metadata.failedSourcesCount} source{metadata.failedSourcesCount > 1 ? 's' : ''} had errors

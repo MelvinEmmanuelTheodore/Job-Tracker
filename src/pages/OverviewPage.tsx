@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
   Bookmark,
@@ -19,7 +18,8 @@ import type {
   PageId,
 } from '../types/index.ts';
 import { TRACK_META } from '../config/defaultProfile.ts';
-import { formatDate, formatDateTime, relativeDate } from '../utils/format.ts';
+import { formatDate, relativeDate } from '../utils/format.ts';
+import { DailyCollectionStatus } from '../components/DailyCollectionStatus.tsx';
 import { EmptyState, MatchBadge, StatCard, StatusBadge, TrackBadge } from '../components/ui.tsx';
 
 interface OverviewPageProps {
@@ -153,42 +153,8 @@ export function OverviewPage({
         />
       </section>
 
-      {/* Collection Health Banner */}
-      <section className="card-base flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="rounded-lg border border-slate-800 bg-surface-850 p-2 text-sky-400">
-            <Activity className="h-4 w-4" />
-          </div>
-          <div className="text-xs sm:text-sm">
-            <div className="font-semibold text-slate-100">Automated Collection Status</div>
-            <p className="mt-0.5 text-slate-400">
-              {metadata?.lastSuccessfulAt ? (
-                <>
-                  Last successful update:{' '}
-                  <span className="font-medium text-slate-200">{formatDateTime(metadata.lastSuccessfulAt)}</span>
-                  {' · '}
-                  {metadata.totalJobsCollected} jobs, {metadata.newJobsAdded} new, {metadata.duplicatesSkipped} duplicates skipped
-                  {metadata.failedSourcesCount > 0 && (
-                    <span className="ml-1 text-amber-300">
-                      ({metadata.failedSourcesCount} source{metadata.failedSourcesCount > 1 ? 's' : ''} failed — check Settings)
-                    </span>
-                  )}
-                </>
-              ) : (
-                'No live automated collection has completed yet. Run the GitHub Actions workflow or `npm run collect` to populate live vacancies.'
-              )}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('settings')}
-          className="btn-secondary shrink-0 text-xs"
-        >
-          View Sources
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </section>
+      {/* Daily Collection Monitoring & Update Transparency */}
+      <DailyCollectionStatus metadata={metadata} totalActiveJobs={stats.totalActive} />
 
       {/* Empty State if no jobs at all */}
       {jobs.length === 0 ? (

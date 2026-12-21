@@ -23,6 +23,47 @@ export function formatDateTime(dateStr: string | null | undefined): string {
   });
 }
 
+export function formatIST(dateStr: string | null | undefined): string {
+  if (!dateStr) return 'Not available';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return 'Unknown';
+  const formatted = d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${formatted.toUpperCase().replace(/\b([A-Z]{3})\b/g, (m) => m[0] + m.slice(1).toLowerCase())} IST`;
+}
+
+export function getNextScheduledRunIST(now = new Date(), utcHour = 5, utcMinute = 0): string {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), utcHour, utcMinute, 0));
+  if (next.getTime() <= now.getTime()) {
+    next.setUTCDate(next.getUTCDate() + 1);
+  }
+  return formatIST(next.toISOString());
+}
+
+export function hoursSince(dateStr: string | null | undefined, nowMs = Date.now()): number | null {
+  if (!dateStr) return null;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.max(0, (nowMs - d.getTime()) / 3_600_000);
+}
+
+export function isCollectionOverdue(
+  lastSuccessIso: string | null | undefined,
+  thresholdHours = 36,
+  nowMs = Date.now()
+): boolean {
+  const hrs = hoursSince(lastSuccessIso, nowMs);
+  if (hrs === null) return false;
+  return hrs > thresholdHours;
+}
+
 export function daysAgo(dateStr: string | null | undefined): number | null {
   if (!dateStr) return null;
   const d = new Date(dateStr);

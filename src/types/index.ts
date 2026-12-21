@@ -143,6 +143,8 @@ export interface Job {
   sourceName: string;
   sourceType: string;
   dateCollected: string;
+  firstSeenAt?: string;
+  lastSeenAt?: string;
   lastVerifiedDate: string;
   status: JobStatus;
   match: MatchResult;
@@ -224,18 +226,48 @@ export interface SourceRunResult {
   durationMs: number;
 }
 
+export type CollectionRunStatus = 'successful' | 'failed' | 'running' | 'overdue' | 'not_verified';
+
+export interface CollectionRunRecord {
+  runId: string;
+  startedAt: string;
+  finishedAt: string;
+  executionSource: 'github_actions' | 'local' | 'unknown';
+  triggerEvent: string;
+  githubRunId?: string;
+  githubRunUrl?: string;
+  status: 'successful' | 'failed';
+  totalActiveJobs: number;
+  newJobs: number;
+  updatedJobs: number;
+  unchangedJobs: number;
+  closedOrExpiredJobs: number;
+  duplicatesSkipped: number;
+  sourcesSucceeded: number;
+  sourcesFailed: number;
+  note?: string;
+}
+
 export interface CollectionMetadata {
   lastAttemptedAt: string | null;
   lastSuccessfulAt: string | null;
+  lastVerifiedGithubActionRunAt?: string | null;
+  lastRunExecutionSource?: 'github_actions' | 'local' | 'unknown';
+  lastRunStatus?: 'successful' | 'failed' | 'running';
+  githubWorkflowUrl?: string;
   scheduleUtc: string;
   scheduleLocalNote: string;
   totalJobsCollected: number;
   totalActiveJobs: number;
   newJobsAdded: number;
+  updatedJobsCount?: number;
+  unchangedJobsCount?: number;
   duplicatesSkipped: number;
   expiredOrClosedCount: number;
+  sourcesSucceededCount?: number;
   failedSourcesCount: number;
   sources: SourceRunResult[];
+  history?: CollectionRunRecord[];
   containsSampleData: boolean;
   collectorVersion: string;
 }

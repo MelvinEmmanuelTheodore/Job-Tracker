@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   CollectionMetadata,
+  CollectionRunRecord,
   Job,
   JobSourceConfig,
   SourceRunResult,
@@ -19,6 +20,7 @@ import { collectMyCareersFuture } from './collectors/mycareersfuture.ts';
 import { sleep, type RawCollectedJob } from './collectors/http.ts';
 import { normalizeRawJob } from './normalizers/normalize.ts';
 import { deduplicateJobs } from './deduplication/dedup.ts';
+import { reconcileJobsWithPrevious } from './deduplication/diff.ts';
 
 const ROOT = process.cwd();
 const SOURCES_PATH = path.join(ROOT, 'src', 'config', 'sources.json');
@@ -28,7 +30,10 @@ const META_PATH = path.join(DATA_DIR, 'metadata.json');
 const COUNTRIES_PATH = path.join(DATA_DIR, 'countries.json');
 
 const SCHEDULE_UTC = '0 5 * * *';
-const SCHEDULE_LOCAL_NOTE = 'Daily at 05:00 UTC (~10:30 IST / ~06:00–07:00 CET / ~05:00–06:00 UK)';
+const SCHEDULE_LOCAL_NOTE = 'Daily at 05:00 UTC (~10:30 AM IST)';
+const DEFAULT_WORKFLOW_URL =
+  'https://github.com/MelvinEmmanuelTheodore/Job-Tracker/actions/workflows/collect-jobs.yml';
+const MAX_HISTORY_ENTRIES = 30;
 
 async function loadExistingJson<T>(filePath: string, fallback: T): Promise<T> {
   try {
@@ -78,7 +83,16 @@ function validateJobs(jobs: Job[]): Job[] {
 
 async function main() {
   const startedAt = new Date().toISOString();
-  console.log(`[collect] Starting Global Engineering Job Radar collection at ${startedAt}`);
+  const isGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+  const executionSource: 'github_actions' | 'local' = isGitHubActions ? 'github_actions' : 'local';
+  const triggerEvent = process.env.GITHUB_EVENT_NAME || (isGitHubActions ? 'schedule' : 'local');
+  const githubRunId = process.env.GITHUB_RUN_ID || undefined;
+  const githubRunUrl =
+    isGitHubActions && process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && githubRunId
+      ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${githubRunId}`
+      : undefined;
+
+  console.log(`[collect] Starting Global Engineering Job Radar collection (${executionSource}/${triggerEvent}) at ${startedAt}`);
 
   await mkdir(DATA_DIR, { recursive: true });
 
@@ -86,20 +100,15 @@ async function main() {
   const previousJobs = await loadExistingJson<Job[]>(JOBS_PATH, []);
   const previousMeta = await loadExistingJson<CollectionMetadata | null>(META_PATH, null);
 
-  const previousById = new Map<string, Job>();
-  for (const pj of previousJobs) {
-    if (!pj.isSample) previousById.set(pj.id, pj);
-  }
-
   const prevSourceSuccess = new Map<string, string | null>();
   for (const sr of previousMeta?.sources ?? []) {
     prevSourceSuccess.set(sr.id, sr.lastSuccessfulCollection);
   }
 
+  const activeSourceNames = new Set(sources.filter((s) => s.automated && s.active).map((s) => s.name));
   const sourceResults: SourceRunResult[] = [];
   const freshlyNormalized: Job[] = [];
   const succeededSourceNames = new Set<string>();
-  const freshIds = new Set<string>();
   let anySourceSucceeded = false;
 
   for (const source of sources) {
@@ -159,10 +168,7 @@ async function main() {
         if (gated === 'irrelevant') continue;
 
         const normalized = normalizeRawJob(rj, DEFAULT_PROFILE, nowIso);
-        const prev = previousById.get(normalized.id);
-        if (prev) normalized.dateCollected = prev.dateCollected;
         freshlyNormalized.push(normalized);
-        freshIds.add(normalized.id);
         kept++;
       }
 
@@ -218,32 +224,80 @@ async function main() {
     await sleep(300);
   }
 
-  // Merge: keep jobs from failed sources as unknown; mark vanished jobs from succeeded sources as closed
-  // Do NOT resurrect old irrelevant postings that fail the tightened gate!
-  const mergedCandidates: Job[] = [...freshlyNormalized];
-  for (const prev of previousJobs) {
-    if (prev.isSample) continue;
-    if (freshIds.has(prev.id)) continue;
-    if (classifyTrackWithGate(prev.title, prev.description) === 'irrelevant') continue;
+  const finishedAt = new Date().toISOString();
+  const sourcesSucceededCount = sourceResults.filter((s) => s.status === 'success').length;
+  const failedSourcesCount = sourceResults.filter((s) => s.status === 'failed').length;
+  const prevHistory = Array.isArray(previousMeta?.history) ? previousMeta!.history : [];
 
-    if (succeededSourceNames.has(prev.sourceName)) {
-      mergedCandidates.push({
-        ...prev,
-        status: prev.status === 'active' ? 'closed' : prev.status,
-      });
-    } else if (sources.some((s) => s.active && s.name === prev.sourceName)) {
-      mergedCandidates.push({
-        ...prev,
-        status: prev.status === 'active' ? 'unknown' : prev.status,
-      });
-    }
+  if (!anySourceSucceeded) {
+    // TOTAL FAILURE: preserve previous successful metadata & jobs.json intact!
+    const failedRecord: CollectionRunRecord = {
+      runId: githubRunId || `local_${Date.now()}`,
+      startedAt,
+      finishedAt,
+      executionSource,
+      triggerEvent,
+      githubRunId,
+      githubRunUrl,
+      status: 'failed',
+      totalActiveJobs: previousMeta?.totalActiveJobs ?? previousJobs.filter((j) => j.status === 'active').length,
+      newJobs: 0,
+      updatedJobs: 0,
+      unchangedJobs: 0,
+      closedOrExpiredJobs: previousMeta?.expiredOrClosedCount ?? 0,
+      duplicatesSkipped: 0,
+      sourcesSucceeded: 0,
+      sourcesFailed: failedSourcesCount,
+      note: 'All active sources failed. Previous successful dataset preserved.',
+    };
+
+    const failMeta: CollectionMetadata = {
+      ...(previousMeta ?? {
+        scheduleUtc: SCHEDULE_UTC,
+        scheduleLocalNote: SCHEDULE_LOCAL_NOTE,
+        totalJobsCollected: previousJobs.length,
+        totalActiveJobs: previousJobs.filter((j) => j.status === 'active').length,
+        newJobsAdded: 0,
+        duplicatesSkipped: 0,
+        expiredOrClosedCount: 0,
+        containsSampleData: false,
+        collectorVersion: '2.1.0',
+      }),
+      lastAttemptedAt: startedAt,
+      // Explicitly DO NOT overwrite lastSuccessfulAt or lastVerifiedGithubActionRunAt!
+      lastSuccessfulAt: previousMeta?.lastSuccessfulAt ?? null,
+      lastVerifiedGithubActionRunAt: previousMeta?.lastVerifiedGithubActionRunAt ?? null,
+      lastRunExecutionSource: executionSource,
+      lastRunStatus: 'failed',
+      githubWorkflowUrl: DEFAULT_WORKFLOW_URL,
+      sourcesSucceededCount: 0,
+      failedSourcesCount,
+      sources: sourceResults,
+      history: [failedRecord, ...prevHistory].slice(0, MAX_HISTORY_ENTRIES),
+      collectorVersion: '2.1.0',
+    };
+
+    await writeFile(META_PATH, JSON.stringify(failMeta, null, 2), 'utf-8');
+    console.error('[collect] All active sources failed — preserved previous successful data.');
+    process.exitCode = 1;
+    return;
   }
 
-  const validated = validateJobs(mergedCandidates);
-  const { unique, duplicatesSkipped } = deduplicateJobs(validated);
+  // Deduplicate freshly fetched jobs FIRST, then reconcile with previous jobs by ID OR canonical URL
+  const validatedFresh = validateJobs(freshlyNormalized);
+  const { unique: freshUnique, duplicatesSkipped } = deduplicateJobs(validatedFresh);
+  const { merged, diff } = reconcileJobsWithPrevious(
+    freshUnique,
+    previousJobs,
+    succeededSourceNames,
+    activeSourceNames,
+    finishedAt
+  );
 
-  // Sort by Overall Discovery Ranking desc, then Career Fit desc, then posting date desc
-  unique.sort((a, b) => {
+  // Final safety pass on merged array
+  const finalJobs = validateJobs(merged);
+
+  finalJobs.sort((a, b) => {
     if (a.status === 'active' && b.status !== 'active') return -1;
     if (b.status === 'active' && a.status !== 'active') return 1;
     const daScore = a.discoveryScore ?? a.match.score;
@@ -255,38 +309,70 @@ async function main() {
     return db - da;
   });
 
-  const newJobsAdded = unique.filter((j) => !previousById.has(j.id)).length;
-  const totalActiveJobs = unique.filter((j) => j.status === 'active').length;
-  const expiredOrClosedCount = unique.filter((j) => j.status === 'closed' || j.status === 'expired').length;
-  const failedSourcesCount = sourceResults.filter((s) => s.status === 'failed').length;
+  const totalActiveJobs = finalJobs.filter((j) => j.status === 'active').length;
+  const expiredOrClosedCount = finalJobs.filter((j) => j.status === 'closed' || j.status === 'expired').length;
+
+  const runRecord: CollectionRunRecord = {
+    runId: githubRunId || `local_${Date.now()}`,
+    startedAt,
+    finishedAt,
+    executionSource,
+    triggerEvent,
+    githubRunId,
+    githubRunUrl,
+    status: 'successful',
+    totalActiveJobs,
+    newJobs: diff.newJobs,
+    updatedJobs: diff.updatedJobs,
+    unchangedJobs: diff.unchangedJobs,
+    closedOrExpiredJobs: expiredOrClosedCount,
+    duplicatesSkipped,
+    sourcesSucceeded: sourcesSucceededCount,
+    sourcesFailed: failedSourcesCount,
+    note:
+      diff.newJobs === 0
+        ? 'Completed successfully with 0 new jobs discovered.'
+        : failedSourcesCount > 0
+        ? `Completed with ${failedSourcesCount} failing source(s); preserved their prior records.`
+        : undefined,
+  };
 
   const metadata: CollectionMetadata = {
     lastAttemptedAt: startedAt,
-    lastSuccessfulAt: anySourceSucceeded ? new Date().toISOString() : previousMeta?.lastSuccessfulAt ?? null,
+    lastSuccessfulAt: finishedAt,
+    lastVerifiedGithubActionRunAt: isGitHubActions
+      ? finishedAt
+      : previousMeta?.lastVerifiedGithubActionRunAt ?? null,
+    lastRunExecutionSource: executionSource,
+    lastRunStatus: 'successful',
+    githubWorkflowUrl: DEFAULT_WORKFLOW_URL,
     scheduleUtc: SCHEDULE_UTC,
     scheduleLocalNote: SCHEDULE_LOCAL_NOTE,
-    totalJobsCollected: unique.length,
+    totalJobsCollected: finalJobs.length,
     totalActiveJobs,
-    newJobsAdded,
+    newJobsAdded: diff.newJobs,
+    updatedJobsCount: diff.updatedJobs,
+    unchangedJobsCount: diff.unchangedJobs,
     duplicatesSkipped,
     expiredOrClosedCount,
+    sourcesSucceededCount,
     failedSourcesCount,
     sources: sourceResults,
+    history: [runRecord, ...prevHistory].slice(0, MAX_HISTORY_ENTRIES),
     containsSampleData: false,
-    collectorVersion: '2.0.0',
+    collectorVersion: '2.1.0',
   };
 
-  if (anySourceSucceeded || previousJobs.length === 0) {
-    await writeFile(JOBS_PATH, JSON.stringify(unique, null, 2), 'utf-8');
-  }
+  await writeFile(JOBS_PATH, JSON.stringify(finalJobs, null, 2), 'utf-8');
   await writeFile(META_PATH, JSON.stringify(metadata, null, 2), 'utf-8');
   await writeFile(COUNTRIES_PATH, JSON.stringify(COUNTRY_INTELLIGENCE, null, 2), 'utf-8');
 
   console.log('\n[collect] Summary:');
-  console.log(`  Total unique jobs: ${unique.length} (${totalActiveJobs} active, ${expiredOrClosedCount} closed/expired)`);
-  console.log(`  New jobs added: ${newJobsAdded}`);
+  console.log(`  Execution source: ${executionSource} (${triggerEvent})`);
+  console.log(`  Total unique jobs: ${finalJobs.length} (${totalActiveJobs} active, ${expiredOrClosedCount} closed/expired)`);
+  console.log(`  New: ${diff.newJobs} | Updated: ${diff.updatedJobs} | Unchanged: ${diff.unchangedJobs}`);
   console.log(`  Duplicates skipped: ${duplicatesSkipped}`);
-  console.log(`  Failed sources: ${failedSourcesCount}`);
+  console.log(`  Sources succeeded: ${sourcesSucceededCount} | Failed: ${failedSourcesCount}`);
 }
 
 main().catch((err) => {

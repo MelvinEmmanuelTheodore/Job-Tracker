@@ -1,7 +1,7 @@
 import type { Job } from '../../src/types/index.ts';
 import { normalizeText } from '../../src/utils/format.ts';
 
-function canonicalUrl(url: string): string {
+export function canonicalUrl(url: string): string {
   try {
     const u = new URL(url);
     // Strip tracking params while preserving job id params like gh_jid

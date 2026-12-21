@@ -13,6 +13,8 @@ import {
 } from '../src/utils/matching.ts';
 import { normalizeRawJob, resolveCountryAndCity } from '../scripts/normalizers/normalize.ts';
 import { deduplicateJobs } from '../scripts/deduplication/dedup.ts';
+import { reconcileJobsWithPrevious } from '../scripts/deduplication/diff.ts';
+import { formatIST, getNextScheduledRunIST, isCollectionOverdue } from '../src/utils/format.ts';
 import {
   buildApplicationsCsv,
   migrateApplicationRecord,
@@ -317,4 +319,147 @@ test('evaluateJobMatch respects disabled track penalty', () => {
   const on = evaluateJobMatch(base, DEFAULT_PROFILE);
   const off = evaluateJobMatch(base, modifiedProfile);
   assert.ok(off.score < on.score);
+});
+
+test('reconcileJobsWithPrevious tracks new, updated, unchanged, closed and preserves firstSeenAt', () => {
+  const t1 = '2026-12-20T05:00:00.000Z';
+  const t2 = '2026-12-21T05:00:00.000Z';
+
+  const prevSame = normalizeRawJob(
+    {
+      externalId: 'j_same',
+      title: 'Automotive Engineer',
+      company: 'Acme Auto',
+      companyWebsite: 'https://acme.example',
+      url: 'https://acme.example/jobs/same',
+      locationRaw: 'Munich, Germany',
+      description: 'Vehicle testing and diagnostics engineering role.',
+      sourceName: 'SourceOK',
+      sourceType: 'greenhouse',
+    },
+    DEFAULT_PROFILE,
+    t1
+  );
+  prevSame.firstSeenAt = t1;
+  prevSame.lastSeenAt = t1;
+
+  const prevUpdated = normalizeRawJob(
+    {
+      externalId: 'j_upd_old_id',
+      title: 'Mechanical Design Engineer',
+      company: 'Acme Auto',
+      companyWebsite: 'https://acme.example',
+      url: 'https://acme.example/jobs/upd?utm_source=old',
+      locationRaw: 'Stuttgart, Germany',
+      description: 'Old description text.',
+      sourceName: 'SourceOK',
+      sourceType: 'greenhouse',
+    },
+    DEFAULT_PROFILE,
+    t1
+  );
+  prevUpdated.firstSeenAt = t1;
+
+  const prevVanished = normalizeRawJob(
+    {
+      externalId: 'j_gone',
+      title: 'Quality Engineer',
+      company: 'Acme Auto',
+      companyWebsite: 'https://acme.example',
+      url: 'https://acme.example/jobs/gone',
+      locationRaw: 'Berlin, Germany',
+      description: 'Supplier quality.',
+      sourceName: 'SourceOK',
+      sourceType: 'greenhouse',
+    },
+    DEFAULT_PROFILE,
+    t1
+  );
+
+  const prevFromFailed = normalizeRawJob(
+    {
+      externalId: 'j_fail',
+      title: 'Manufacturing Engineer',
+      company: 'FailCo',
+      companyWebsite: 'https://fail.example',
+      url: 'https://fail.example/jobs/1',
+      locationRaw: 'Stockholm, Sweden',
+      description: 'Production engineering.',
+      sourceName: 'SourceFailed',
+      sourceType: 'jobtech_se',
+    },
+    DEFAULT_PROFILE,
+    t1
+  );
+
+  // Incoming: same unchanged, updated with CHANGED ID & description (same canonical URL -> MUST NOT count as new!), plus 1 truly new job
+  const incSame = { ...prevSame, dateCollected: t2 };
+  const incUpdated = normalizeRawJob(
+    {
+      externalId: 'j_upd_new_id',
+      title: 'Mechanical Design Engineer',
+      company: 'Acme Auto',
+      companyWebsite: 'https://acme.example',
+      url: 'https://acme.example/jobs/upd?utm_source=new',
+      locationRaw: 'Stuttgart, Germany',
+      description: 'Updated description with SolidWorks and CATIA V5.',
+      sourceName: 'SourceOK',
+      sourceType: 'greenhouse',
+    },
+    DEFAULT_PROFILE,
+    t2
+  );
+  const incNew = normalizeRawJob(
+    {
+      externalId: 'j_brand_new',
+      title: 'Technical Project Manager',
+      company: 'NewCorp',
+      companyWebsite: 'https://new.example',
+      url: 'https://new.example/jobs/99',
+      locationRaw: 'London, United Kingdom',
+      description: 'Automotive technical project management.',
+      sourceName: 'SourceOK',
+      sourceType: 'ashby',
+    },
+    DEFAULT_PROFILE,
+    t2
+  );
+
+  const { merged, diff } = reconcileJobsWithPrevious(
+    [incSame, incUpdated, incNew],
+    [prevSame, prevUpdated, prevVanished, prevFromFailed],
+    new Set(['SourceOK']),
+    new Set(['SourceOK', 'SourceFailed']),
+    t2
+  );
+
+  assert.equal(diff.newJobs, 1, 'Only truly new URL/ID should count as new');
+  assert.equal(diff.updatedJobs, 1, 'Canonical URL match with changed description must count as updated');
+  assert.equal(diff.unchangedJobs, 1);
+  assert.equal(diff.closedOrExpiredJobs, 1);
+
+  const updatedAfter = merged.find((j) => j.id === 'j_upd_old_id');
+  assert.ok(updatedAfter, 'Stable previous ID must be preserved');
+  assert.equal(updatedAfter?.firstSeenAt, t1, 'firstSeenAt must be preserved');
+  assert.equal(updatedAfter?.lastSeenAt, t2, 'lastSeenAt must advance to latest run');
+
+  const vanishedAfter = merged.find((j) => j.id === 'j_gone');
+  assert.equal(vanishedAfter?.status, 'closed');
+
+  const failedAfter = merged.find((j) => j.id === 'j_fail');
+  assert.equal(failedAfter?.status, 'unknown', 'Failed source job must not be falsely closed');
+});
+
+test('IST formatting and 36-hour overdue detection work accurately', () => {
+  const ist = formatIST('2026-12-21T05:00:00.000Z');
+  assert.match(ist, /IST$/);
+  assert.match(ist, /10:30/i);
+
+  const next = getNextScheduledRunIST(new Date('2026-12-21T04:00:00.000Z'));
+  assert.match(next, /10:30/i);
+
+  const now = new Date('2026-12-21T12:00:00.000Z').getTime();
+  assert.equal(isCollectionOverdue('2026-12-20T06:00:00.000Z', 36, now), false); // 30h ago
+  assert.equal(isCollectionOverdue('2026-12-19T22:00:00.000Z', 36, now), true);  // 38h ago
+  assert.equal(isCollectionOverdue(null, 36, now), false);
 });
