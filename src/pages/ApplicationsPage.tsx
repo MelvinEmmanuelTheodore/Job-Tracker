@@ -180,7 +180,7 @@ export function ApplicationsPage({
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium">Applied</th>
                   <th className="px-4 py-3 font-medium">Follow-up</th>
-                  <th className="px-4 py-3 font-medium">CV / Contact</th>
+                  <th className="px-4 py-3 font-medium">Resume / Contact</th>
                   <th className="px-4 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
@@ -245,10 +245,15 @@ export function ApplicationsPage({
                           <span className="text-slate-500">—</span>
                         )}
                       </td>
-                      <td className="max-w-[180px] px-4 py-3 text-slate-400">
+                      <td className="max-w-[210px] px-4 py-3 text-slate-400">
+                        {app.resumeFileName && (
+                          <div className="truncate font-mono text-[11px] text-sky-300" title={app.resumeFileName}>
+                            {app.resumeFileName}
+                          </div>
+                        )}
                         {app.cvVersion && <div className="truncate text-slate-200">{app.cvVersion}</div>}
                         {app.recruiterName && <div className="truncate">{app.recruiterName}</div>}
-                        {!app.cvVersion && !app.recruiterName && '—'}
+                        {!app.resumeFileName && !app.cvVersion && !app.recruiterName && '—'}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">

@@ -1,4 +1,5 @@
 import type { JobSourceConfig } from '../../src/types/index.ts';
+import { isRelevantEngineeringOrPmJob } from '../../src/utils/matching.ts';
 import { fetchJsonWithRetry, sleep, type RawCollectedJob } from './http.ts';
 
 interface SRListResponse {
@@ -34,77 +35,89 @@ interface SRDetailResponse {
   postingUrl?: string;
 }
 
+const MAX_PAGES = 3;                // Up to 300 postings scanned per company
+const MAX_DETAIL_FETCHES = 60;      // Polite cap on RELEVANT detail fetches per company
+
 export async function collectSmartRecruiters(
   source: JobSourceConfig
 ): Promise<RawCollectedJob[]> {
-  // Fetch up to 2 pages (200 postings) to keep collection polite and fast
-  const results: RawCollectedJob[] = [];
   const companySlug = source.token ?? '';
+  const relevantItems: NonNullable<SRListResponse['content']> = [];
+  const seenIds = new Set<string>();
 
-  for (let offset = 0; offset < 200; offset += 100) {
+  // Step 1: Collect listing headers first (fast, lightweight)
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const offset = page * 100;
     const url = `${source.endpoint}?limit=100&offset=${offset}`;
-    const page = await fetchJsonWithRetry<SRListResponse>(url, { timeoutMs: 15_000, retries: 1 });
-    const items = page.content ?? [];
+    const res = await fetchJsonWithRetry<SRListResponse>(url, { timeoutMs: 15_000, retries: 1 });
+    const items = res.content ?? [];
     if (items.length === 0) break;
 
     for (const item of items) {
-      const locParts = [item.location?.city, item.location?.country?.toUpperCase()].filter(Boolean);
-      const locationRaw = locParts.length > 0 ? locParts.join(', ') : 'Not specified';
-      const postingUrl = `https://jobs.smartrecruiters.com/${companySlug}/${item.id}`;
-
-      let description = '';
-      // Only fetch detail for likely engineering/PM/CAD titles to stay well within rate limits
-      if (
-        /\b(project|program|coordinator|delivery|operations|automotive|mechanical|vehicle|cad|catia|solidworks|nx|design engineer|product engineer|r&d|validation|test|manufacturing|component|systems|quality|service|reliability|industrial|mechatronic|powertrain|chassis|thermal|tooling|aftersales|workshop|fleet|diagnostics|projekt|konstrukt|fahrzeug)\b/i.test(
-          item.name
-        ) &&
-        results.length < 40
-      ) {
-        try {
-          await sleep(120);
-          const detail = await fetchJsonWithRetry<SRDetailResponse>(
-            `https://api.smartrecruiters.com/v1/companies/${companySlug}/postings/${item.id}`,
-            { timeoutMs: 10_000, retries: 0 }
-          );
-          const s = detail.jobAd?.sections;
-          description = [
-            s?.jobDescription?.text ?? '',
-            s?.qualifications?.text ?? '',
-            s?.additionalInformation?.text ?? '',
-          ]
-            .filter(Boolean)
-            .join('\n\n');
-        } catch {
-          // Keep posting even if detail fetch fails
-        }
+      if (!item.id || !item.name || seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      // Filter relevant titles BEFORE spending detail-fetch calls!
+      if (isRelevantEngineeringOrPmJob(item.name, '')) {
+        relevantItems.push(item);
       }
-
-      results.push({
-        externalId: `sr_${companySlug}_${item.id}`,
-        title: item.name.trim(),
-        company: item.company?.name ?? source.company ?? source.name,
-        companyWebsite: source.website,
-        url: postingUrl,
-        locationRaw,
-        cityHint: item.location?.city,
-        countryHint: item.location?.country,
-        workArrangementHint: item.location?.remote
-          ? 'Remote'
-          : item.location?.hybrid
-          ? 'Hybrid'
-          : 'On-site',
-        employmentType: item.typeOfEmployment?.label,
-        description,
-        postingDate: item.releasedDate ?? null,
-        sourceName: source.name,
-        sourceType: 'smartrecruiters',
-      });
     }
 
     if (items.length < 100) break;
-    await sleep(400);
+    await sleep(300);
+  }
+
+  // Step 2: Fetch full descriptions ONLY for relevant engineering / PM / CAD postings
+  const results: RawCollectedJob[] = [];
+  let detailsFetched = 0;
+
+  for (const item of relevantItems) {
+    const locParts = [item.location?.city, item.location?.country?.toUpperCase()].filter(Boolean);
+    const locationRaw = locParts.length > 0 ? locParts.join(', ') : 'Not specified';
+    const postingUrl = `https://jobs.smartrecruiters.com/${companySlug}/${item.id}`;
+
+    let description = '';
+    if (detailsFetched < MAX_DETAIL_FETCHES) {
+      try {
+        await sleep(110);
+        const detail = await fetchJsonWithRetry<SRDetailResponse>(
+          `https://api.smartrecruiters.com/v1/companies/${companySlug}/postings/${item.id}`,
+          { timeoutMs: 12_000, retries: 1 }
+        );
+        const s = detail.jobAd?.sections;
+        description = [
+          s?.jobDescription?.text ?? '',
+          s?.qualifications?.text ?? '',
+          s?.additionalInformation?.text ?? '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        detailsFetched++;
+      } catch {
+        // Keep posting with empty description (matching engine flags low confidence honestly)
+      }
+    }
+
+    results.push({
+      externalId: `sr_${companySlug}_${item.id}`,
+      title: item.name.trim(),
+      company: item.company?.name ?? source.company ?? source.name,
+      companyWebsite: source.website,
+      url: postingUrl,
+      locationRaw,
+      cityHint: item.location?.city,
+      countryHint: item.location?.country,
+      workArrangementHint: item.location?.remote
+        ? 'Remote'
+        : item.location?.hybrid
+        ? 'Hybrid'
+        : 'On-site',
+      employmentType: item.typeOfEmployment?.label,
+      description,
+      postingDate: item.releasedDate ?? null,
+      sourceName: source.name,
+      sourceType: 'smartrecruiters',
+    });
   }
 
   return results;
 }
-

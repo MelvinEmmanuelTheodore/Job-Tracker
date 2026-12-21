@@ -18,10 +18,11 @@ interface ArbeitnowResponse {
   links?: { next?: string | null };
 }
 
+const MAX_PAGES = 8; // Polite expansion from 3 -> 8 pages for broader EU coverage
+
 export async function collectArbeitnow(source: JobSourceConfig): Promise<RawCollectedJob[]> {
   const results: RawCollectedJob[] = [];
-  // Fetch first 3 pages (~300 newest European/German jobs) politely
-  for (let pageNum = 1; pageNum <= 3; pageNum++) {
+  for (let pageNum = 1; pageNum <= MAX_PAGES; pageNum++) {
     const url = `${source.endpoint}?page=${pageNum}`;
     const res = await fetchJsonWithRetry<ArbeitnowResponse>(url, { timeoutMs: 15_000, retries: 2 });
     const items = res.data ?? [];
@@ -34,7 +35,7 @@ export async function collectArbeitnow(source: JobSourceConfig): Promise<RawColl
         company: item.company_name.trim(),
         companyWebsite: source.website,
         url: item.url,
-        locationRaw: item.location ? item.location.trim() : 'Germany / Europe',
+        locationRaw: item.location ? item.location.trim() : 'Not specified',
         workArrangementHint: item.remote ? 'Remote' : 'On-site',
         employmentType: item.job_types?.join(', ') || 'Not specified',
         description: item.description ?? '',
@@ -45,8 +46,7 @@ export async function collectArbeitnow(source: JobSourceConfig): Promise<RawColl
       });
     }
     if (!res.links?.next) break;
-    await sleep(500);
+    await sleep(350);
   }
   return results;
 }
-

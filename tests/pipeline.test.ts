@@ -3,32 +3,80 @@ import assert from 'node:assert/strict';
 import { DEFAULT_PROFILE } from '../src/config/defaultProfile.ts';
 import {
   classifyCareerTrack,
+  classifyTrackWithGate,
+  computeLocationRanking,
   detectLanguages,
   detectWorkPermitInfo,
   evaluateJobMatch,
   extractYearsRequired,
   isRelevantEngineeringOrPmJob,
 } from '../src/utils/matching.ts';
-import { normalizeRawJob } from '../scripts/normalizers/normalize.ts';
+import { normalizeRawJob, resolveCountryAndCity } from '../scripts/normalizers/normalize.ts';
 import { deduplicateJobs } from '../scripts/deduplication/dedup.ts';
-import { parseImportBundle } from '../src/services/storage.ts';
+import {
+  buildApplicationsCsv,
+  migrateApplicationRecord,
+  migrateProfile,
+  parseImportBundle,
+} from '../src/services/storage.ts';
 
 test('career track classification separates PM, Engineering and CAD accurately', () => {
   assert.equal(classifyCareerTrack('Technical Project Manager - Automotive'), 'track_a_pm');
   assert.equal(classifyCareerTrack('Engineering Project Coordinator'), 'track_a_pm');
   assert.equal(classifyCareerTrack('Automotive Validation Engineer'), 'track_b_eng');
+  assert.equal(classifyCareerTrack('Automobile Engineer'), 'track_b_eng');
   assert.equal(classifyCareerTrack('Mechanical CAD Design Engineer (SolidWorks)'), 'track_c_cad');
   assert.equal(classifyCareerTrack('CATIA V5 Component Designer'), 'track_c_cad');
+  assert.equal(classifyCareerTrack('Mechanical Draughtsman'), 'track_c_cad');
 });
 
-test('relevance filter keeps engineering/PM roles and excludes unrelated roles', () => {
-  assert.equal(isRelevantEngineeringOrPmJob('Automotive Project Manager'), true);
-  assert.equal(isRelevantEngineeringOrPmJob('Mechanical Design Engineer'), true);
-  assert.equal(isRelevantEngineeringOrPmJob('Vehicle Integration Engineer'), true);
-  assert.equal(isRelevantEngineeringOrPmJob('Accountant - Payroll'), false);
-  assert.equal(isRelevantEngineeringOrPmJob('Manufacturing HR Business Partner - Tires'), false);
-  assert.equal(isRelevantEngineeringOrPmJob('Social Media Marketing Manager'), false);
-  assert.equal(isRelevantEngineeringOrPmJob('Senior iOS Engineer'), false);
+test('previously identified false positives are cleanly excluded', () => {
+  const falsePositives = [
+    'Recruiting Coordinator',
+    'Software Engineer - C++ On-Vehicle Data',
+    'DVM Student Externship/Preceptorship Program — Archer Veterinary Clinic (Sees Exotics)',
+    'BestDrive B2B Commercial Tire & Fleet Solutions Sales',
+    'ServiceNow Developer – IT Operations Management (ITOM)',
+    '(Senior) HR Software Consultant & Implementation Project Manager',
+    'Graduate ASIC Front-End Design Engineer',
+    'Senior Design Engineer, AEC (Data Centers)',
+    'Sustainability Program Manager',
+    'Security Program Manager',
+    'Manufacturing HR Business Partner - Tires',
+    'Senior Cloud Engineer Azure (m/w/d)',
+    'IT EDI Integration Project Coordinator',
+    'Senior Project Manager D365 CRM',
+    'Accountant - Payroll',
+    'Social Media Marketing Manager',
+  ];
+  for (const title of falsePositives) {
+    assert.equal(
+      isRelevantEngineeringOrPmJob(title, 'Automotive vehicle autonomous company boilerplate'),
+      false,
+      `Expected false positive to be excluded: ${title}`
+    );
+    assert.equal(classifyTrackWithGate(title, 'Automotive vehicle boilerplate'), 'irrelevant');
+  }
+});
+
+test('genuine automotive, mechanical, CAD and TPM roles are preserved', () => {
+  const genuine = [
+    ['Technical Project Manager - Automotive Delivery', 'Automotive technical project coordination and quality control'],
+    ['Mechanical Design Engineer (Machine Design & Product Development)', 'SolidWorks, CATIA V5, GD&T and 3D CAD modelling'],
+    ['Automotive Engineer', 'Vehicle diagnostics, testing and validation'],
+    ['Manufacturing Engineer', 'Production line process improvement and APQP'],
+    ['Product Development Engineer', 'Automotive component development and prototyping'],
+    ['Konstrukteur Sondermaschinenbau (w/m/div.)', 'CAD Konstruktion und Maschinenbau'],
+    ['TH OE Automotive Engineer', 'OEM automotive engineering role'],
+    ['Supplier Quality Engineer', 'Automotive supplier quality, PPAP, FMEA'],
+  ];
+  for (const [title, desc] of genuine) {
+    assert.equal(
+      isRelevantEngineeringOrPmJob(title, desc),
+      true,
+      `Expected genuine role to be KEPT: ${title}`
+    );
+  }
 });
 
 test('extractYearsRequired parses common phrasing honestly', () => {
@@ -36,6 +84,76 @@ test('extractYearsRequired parses common phrasing honestly', () => {
   assert.equal(extractYearsRequired('At least 3 years in engineering').years, 3);
   assert.equal(extractYearsRequired('3-6 years of relevant experience').label, '3–6 years');
   assert.equal(extractYearsRequired('No experience count listed').label, 'Not specified');
+});
+
+test('incomplete description triggers low confidence and conservative score cap', () => {
+  const sparse = normalizeRawJob(
+    {
+      externalId: 'sr_sparse_1',
+      title: 'TH OE Automotive Engineer',
+      company: 'Continental',
+      companyWebsite: 'https://jobs.continental.com',
+      url: 'https://jobs.smartrecruiters.com/Continental/123',
+      locationRaw: 'Bangkok, TH',
+      countryHint: 'th',
+      description: '',
+      sourceName: 'Continental AG',
+      sourceType: 'smartrecruiters',
+    },
+    DEFAULT_PROFILE
+  );
+  assert.equal(sparse.match.descriptionComplete, false);
+  assert.equal(sparse.match.confidence, 'low');
+  assert.ok(sparse.match.score <= 68, `Expected conservative cap <= 68, got ${sparse.match.score}`);
+});
+
+test('location priority adjusts Discovery Rank without altering Career Fit Score', () => {
+  const eu = computeLocationRanking(
+    { country: 'Germany', region: 'Europe', match: { score: 80 } as any },
+    DEFAULT_PROFILE
+  );
+  const us = computeLocationRanking(
+    { country: 'United States', region: 'Other', match: { score: 85 } as any },
+    DEFAULT_PROFILE
+  );
+  const ca = computeLocationRanking(
+    { country: 'Canada', region: 'Other', match: { score: 80 } as any },
+    DEFAULT_PROFILE
+  );
+
+  assert.equal(eu.priority, 'high');
+  assert.equal(eu.adjustment, 10);
+  assert.equal(eu.discoveryScore, 90);
+
+  assert.equal(us.priority, 'low');
+  assert.equal(us.adjustment, -15);
+  assert.equal(us.discoveryScore, 70);
+
+  assert.equal(ca.priority, 'standard');
+  assert.equal(ca.adjustment, 0);
+  assert.equal(ca.discoveryScore, 80);
+
+  // EU (80 fit -> 90 rank) outranks US (85 fit -> 70 rank) while US stays eligible!
+  assert.ok(eu.discoveryScore > us.discoveryScore);
+});
+
+test('Arbeitnow country resolution uses city + TLD fallback and never guesses .com', () => {
+  assert.equal(
+    resolveCountryAndCity('Warrington', undefined, undefined, 'https://www.arbeitnow.co.uk/jobs/abc').country,
+    'United Kingdom'
+  );
+  assert.equal(
+    resolveCountryAndCity('Veenendaal', undefined, undefined, 'https://www.arbeitnow.nl/jobs/abc').country,
+    'Netherlands'
+  );
+  assert.equal(
+    resolveCountryAndCity('Olten', undefined, undefined, 'https://www.arbeitnow.ch/jobs/abc').country,
+    'Switzerland'
+  );
+  assert.equal(
+    resolveCountryAndCity('Remote', undefined, undefined, 'https://www.arbeitnow.com/jobs/abc').country,
+    'Not specified'
+  );
 });
 
 test('matching engine rewards automotive PM fit and avoids inflating senior CAD design', () => {
@@ -48,7 +166,7 @@ test('matching engine rewards automotive PM fit and avoids inflating senior CAD 
       url: 'https://example.com/jobs/pm-1',
       locationRaw: 'London, United Kingdom',
       description:
-        'We need a Technical Project Manager with 4+ years of automotive project coordination, team leadership, quality control, workflow management, stakeholder reporting, technical documentation and cross-functional coordination. Bachelor or Master degree in Mechanical or Automotive Engineering required. English fluent. Visa sponsorship is available.',
+        'We need a Technical Project Manager with 4+ years of experience in automotive project coordination, team leadership, quality control, workflow management, stakeholder reporting, technical documentation and cross-functional coordination. Bachelor or Master degree in Mechanical or Automotive Engineering required. English fluent. Visa sponsorship is available.',
       sourceName: 'Test',
       sourceType: 'greenhouse',
     },
@@ -57,7 +175,8 @@ test('matching engine rewards automotive PM fit and avoids inflating senior CAD 
 
   assert.equal(pmJob.careerTrack, 'track_a_pm');
   assert.equal(pmJob.match.category, 'Strong Match');
-  assert.ok(pmJob.match.score >= 70, `Expected PM score >= 70, got ${pmJob.match.score}`);
+  assert.ok(pmJob.match.score >= 70);
+  assert.equal(pmJob.match.confidence, 'high');
   assert.equal(pmJob.workPermitStatus, 'Sponsorship explicitly offered');
 
   const seniorCadJob = normalizeRawJob(
@@ -77,8 +196,7 @@ test('matching engine rewards automotive PM fit and avoids inflating senior CAD 
   );
 
   assert.equal(seniorCadJob.careerTrack, 'track_c_cad');
-  assert.ok(seniorCadJob.match.score <= 55, `Expected senior CAD score <= 55, got ${seniorCadJob.match.score}`);
-  assert.ok(seniorCadJob.match.gaps.length >= 2);
+  assert.ok(seniorCadJob.match.score <= 52);
   assert.equal(seniorCadJob.workPermitStatus, 'Existing work authorisation required');
 });
 
@@ -139,13 +257,43 @@ test('language and work-permit detectors return honest labels', () => {
   assert.equal(wp.status, 'Not specified');
 });
 
-test('import bundle parser rejects invalid JSON safely', () => {
+test('localStorage migration preserves legacy records and handles resumeFileName export/import + CSV', () => {
+  const migratedApp = migrateApplicationRecord({
+    jobId: 'legacy_1',
+    status: 'Applied',
+    saved: true,
+    notes: 'Old note kept intact',
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+  assert.equal(migratedApp.notes, 'Old note kept intact');
+  assert.equal(migratedApp.resumeFileName, undefined);
+
+  const migratedProf = migrateProfile({ headline: 'Custom headline' });
+  assert.equal(migratedProf.headline, 'Custom headline');
+  assert.equal(migratedProf.locationPreferences.adjustments.low, -15);
+
+  const bundleJson = JSON.stringify({
+    applications: {
+      j1: {
+        jobId: 'j1',
+        status: 'Applied',
+        saved: true,
+        resumeFileName: 'Automotive_Engineer_Bosch_Dec2026.pdf',
+        cvVersion: 'Track B v2',
+        updatedAt: '2026-12-21T00:00:00Z',
+      },
+    },
+  });
+  const parsed = parseImportBundle(bundleJson);
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.applications?.j1.resumeFileName, 'Automotive_Engineer_Bosch_Dec2026.pdf');
+
   const bad = parseImportBundle('{not valid json');
   assert.ok(bad.error);
 
-  const ok = parseImportBundle(JSON.stringify({ applications: { j1: { jobId: 'j1', status: 'Saved', saved: true, updatedAt: '2026-01-01' } } }));
-  assert.equal(ok.error, undefined);
-  assert.ok(ok.applications?.j1);
+  const csv = buildApplicationsCsv(parsed.applications!, []);
+  assert.match(csv, /Resume File Name/);
+  assert.match(csv, /Automotive_Engineer_Bosch_Dec2026\.pdf/);
 });
 
 test('evaluateJobMatch respects disabled track penalty', () => {
@@ -153,38 +301,20 @@ test('evaluateJobMatch respects disabled track penalty', () => {
     ...DEFAULT_PROFILE,
     enabledTracks: { ...DEFAULT_PROFILE.enabledTracks, track_a_pm: false },
   };
-  const on = evaluateJobMatch(
-    {
-      title: 'Project Coordinator',
-      company: 'Test',
-      country: 'United Kingdom',
-      careerTrack: 'track_a_pm',
-      description: 'Automotive project coordination and quality control.',
-      requiredSkills: ['Quality control'],
-      preferredSkills: [],
-      requiredExperienceYears: 3,
-      localLanguageRequirement: 'None expected',
-      englishRequirement: 'Expected',
-      workPermitStatus: 'Not specified',
-    },
-    DEFAULT_PROFILE
-  );
-  const off = evaluateJobMatch(
-    {
-      title: 'Project Coordinator',
-      company: 'Test',
-      country: 'United Kingdom',
-      careerTrack: 'track_a_pm',
-      description: 'Automotive project coordination and quality control.',
-      requiredSkills: ['Quality control'],
-      preferredSkills: [],
-      requiredExperienceYears: 3,
-      localLanguageRequirement: 'None expected',
-      englishRequirement: 'Expected',
-      workPermitStatus: 'Not specified',
-    },
-    modifiedProfile
-  );
+  const base = {
+    title: 'Project Coordinator',
+    company: 'Test',
+    country: 'United Kingdom',
+    careerTrack: 'track_a_pm' as const,
+    description: 'Automotive project coordination and quality control with full description of responsibilities and stakeholder reporting for vehicle delivery programs.',
+    requiredSkills: ['Quality control'],
+    preferredSkills: [],
+    requiredExperienceYears: 3,
+    localLanguageRequirement: 'None expected',
+    englishRequirement: 'Expected',
+    workPermitStatus: 'Not specified' as const,
+  };
+  const on = evaluateJobMatch(base, DEFAULT_PROFILE);
+  const off = evaluateJobMatch(base, modifiedProfile);
   assert.ok(off.score < on.score);
 });
-

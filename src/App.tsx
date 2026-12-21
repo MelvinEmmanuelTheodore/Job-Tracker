@@ -11,7 +11,7 @@ import type {
 } from './types/index.ts';
 import { COUNTRY_INTELLIGENCE } from './config/countries.ts';
 import { DEFAULT_PROFILE } from './config/defaultProfile.ts';
-import { evaluateJobMatch } from './utils/matching.ts';
+import { computeLocationRanking, evaluateJobMatch } from './utils/matching.ts';
 import { loadInitialDataset } from './services/dataLoader.ts';
 import {
   DEFAULT_FILTERS,
@@ -105,13 +105,20 @@ export default function App() {
     saveFilters(filters);
   }, [filters]);
 
-  // Combine collected jobs + manual jobs and live-score with user's current profile/weights
+  // Combine collected jobs + manual jobs and live-score with user's current profile/weights + location preferences
   const allJobs = useMemo(() => {
     const combined = [...manualJobs, ...feedJobs];
-    return combined.map((j) => ({
-      ...j,
-      match: evaluateJobMatch(j, profile),
-    }));
+    return combined.map((j) => {
+      const match = evaluateJobMatch(j, profile);
+      const locRank = computeLocationRanking({ country: j.country, region: j.region, match }, profile);
+      return {
+        ...j,
+        match,
+        locationPriority: locRank.priority,
+        locationAdjustment: locRank.adjustment,
+        discoveryScore: locRank.discoveryScore,
+      };
+    });
   }, [feedJobs, manualJobs, profile]);
 
   const selectedJob = useMemo(
@@ -323,6 +330,7 @@ export default function App() {
           {currentPage === 'settings' && (
             <SettingsPage
               profile={profile}
+              jobs={allJobs}
               applications={applications}
               manualJobs={manualJobs}
               metadata={metadata}

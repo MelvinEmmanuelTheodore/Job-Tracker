@@ -11,8 +11,10 @@ export interface RawCollectedJob {
   employmentType?: string;
   workArrangementHint?: string;
   postingDate?: string | null;
+  closingDate?: string | null;
   salaryRange?: string;
   currency?: string;
+  experienceYearsHint?: number;
   visaSponsorshipFlag?: boolean;
   sourceName: string;
   sourceType: string;

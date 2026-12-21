@@ -1,8 +1,15 @@
 export type CareerTrackId = 'track_a_pm' | 'track_b_eng' | 'track_c_cad';
 
+export type ClassifiedTrack = CareerTrackId | 'irrelevant';
+
 export type MatchCategory = 'Strong Match' | 'Possible Match' | 'Low Match';
 
+export type ScoreConfidence = 'high' | 'medium' | 'low';
+
+export type LocationPriorityLevel = 'high' | 'standard' | 'low';
+
 export type WorkPermitCategory =
+  | 'Work permit confirmed'
   | 'Sponsorship explicitly offered'
   | 'Sponsorship potentially available'
   | 'Existing work authorisation required'
@@ -48,6 +55,17 @@ export interface MatchingWeights {
   languageRelocation: number;  // default 5
 }
 
+export interface LocationPreferences {
+  highPriorityRegions: string[];
+  highPriorityCountries: string[];
+  lowPriorityCountries: string[];
+  adjustments: {
+    high: number;
+    standard: number;
+    low: number;
+  };
+}
+
 export interface UserProfile {
   fullName: string;
   headline: string;
@@ -64,6 +82,7 @@ export interface UserProfile {
   targetCountries: string[];
   enabledTracks: Record<CareerTrackId, boolean>;
   weights: MatchingWeights;
+  locationPreferences: LocationPreferences;
 }
 
 export interface ScoreBreakdownItem {
@@ -76,8 +95,13 @@ export interface ScoreBreakdownItem {
 }
 
 export interface MatchResult {
-  score: number; // 0..100
+  score: number; // 0..100 PURE Career Fit Score (independent of location preference)
   category: MatchCategory;
+  confidence: ScoreConfidence;
+  confidenceReason: string;
+  descriptionComplete: boolean;
+  domainRelevanceScore: number;        // 0..100 employer/industry domain signal
+  responsibilityRelevanceScore: number;// 0..100 actual role responsibility fit
   strengths: string[];
   gaps: string[];
   matchedSkills: Array<{ name: string; level: SkillLevel; mandatory: boolean }>;
@@ -98,6 +122,8 @@ export interface Job {
   workArrangement: WorkArrangement;
   careerTrack: CareerTrackId;
   description: string;
+  originalTitle?: string;
+  originalLanguage?: string;
   requiredQualifications: string[];
   preferredQualifications: string[];
   requiredExperience: string;
@@ -120,6 +146,10 @@ export interface Job {
   lastVerifiedDate: string;
   status: JobStatus;
   match: MatchResult;
+  // Derived discovery ranking (never mutates match.score)
+  locationPriority?: LocationPriorityLevel;
+  locationAdjustment?: number;
+  discoveryScore?: number;
   isManual?: boolean;
   isSample?: boolean;
 }
@@ -133,6 +163,11 @@ export interface ApplicationRecord {
   followUpDate?: string;
   interviewDate?: string;
   cvVersion?: string;
+  /** Local filename reference only (e.g. Automotive_Engineer_Bosch_Dec2026.pdf). Never stores file bytes or local paths. */
+  resumeFileName?: string;
+  /** Future-ready optional fields for Google Drive / Google Sheets integration (unused in MVP). */
+  driveResumeUrl?: string;
+  externalSheetRowId?: string;
   coverLetterNotes?: string;
   notes?: string;
   updatedAt: string;
@@ -144,12 +179,23 @@ export type SourceType =
   | 'ashby'
   | 'smartrecruiters'
   | 'arbeitnow'
+  | 'jobtech_se'
+  | 'mycareersfuture'
   | 'manual_only';
+
+export type SourceClassification =
+  | 'automated_api'
+  | 'permitted_listing'
+  | 'employer_discovery'
+  | 'manual_only'
+  | 'unavailable'
+  | 'not_relevant';
 
 export interface JobSourceConfig {
   id: string;
   name: string;
   type: SourceType;
+  classification: SourceClassification;
   endpoint: string;
   website: string;
   countryOrRegion: string;
@@ -164,12 +210,15 @@ export interface SourceRunResult {
   id: string;
   name: string;
   type: SourceType;
+  classification?: SourceClassification;
+  website?: string;
   countryOrRegion: string;
   automated: boolean;
   active: boolean;
   status: 'success' | 'failed' | 'skipped' | 'manual_only';
   jobsFetched: number;
   jobsKept: number;
+  descriptionsFetched?: number;
   lastSuccessfulCollection: string | null;
   lastError: string | null;
   durationMs: number;
@@ -209,14 +258,18 @@ export interface JobFilters {
   search: string;
   country: string;
   region: string;
+  locationPriority: string;
   track: string;
   matchCategory: string;
+  confidence: string;
   experience: string;
   language: string;
   workPermit: string;
   postingDate: string;
   applicationStatus: string;
-  sortBy: 'match_desc' | 'newest' | 'company_asc';
+  hideStale90: boolean;
+  groupByCompany: boolean;
+  sortBy: 'discovery_desc' | 'match_desc' | 'newest' | 'company_asc';
 }
 
 export type PageId =
@@ -226,4 +279,3 @@ export type PageId =
   | 'applications'
   | 'countries'
   | 'settings';
-

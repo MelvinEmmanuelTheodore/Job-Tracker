@@ -10,7 +10,9 @@ import {
 import type {
   ApplicationStatus,
   CareerTrackId,
+  LocationPriorityLevel,
   MatchCategory,
+  ScoreConfidence,
   WorkPermitCategory,
 } from '../types/index.ts';
 import { TRACK_META } from '../config/defaultProfile.ts';
@@ -83,8 +85,72 @@ export function ScoreRing({ score, category }: { score: number; category: MatchC
   );
 }
 
+export function LocationPriorityBadge({
+  priority,
+  adjustment,
+}: {
+  priority: LocationPriorityLevel;
+  adjustment: number;
+}) {
+  const styles: Record<LocationPriorityLevel, string> = {
+    high: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+    standard: 'border-slate-700 bg-slate-800/70 text-slate-300',
+    low: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+  };
+  const label =
+    priority === 'high'
+      ? 'High priority'
+      : priority === 'low'
+      ? 'Lower priority'
+      : 'Standard priority';
+  const sign = adjustment > 0 ? `+${adjustment}` : `${adjustment}`;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${styles[priority]}`}
+      title="Location preference affects Discovery Ranking only — Career Fit Score is unchanged."
+    >
+      {label}
+      <span className="font-mono opacity-80">({sign})</span>
+    </span>
+  );
+}
+
+export function ConfidenceBadge({
+  confidence,
+  reason,
+}: {
+  confidence: ScoreConfidence;
+  reason?: string;
+}) {
+  const styles: Record<ScoreConfidence, string> = {
+    high: 'border-slate-700 bg-slate-800/60 text-slate-300',
+    medium: 'border-sky-500/25 bg-sky-500/10 text-sky-300',
+    low: 'border-amber-500/35 bg-amber-500/15 text-amber-300',
+  };
+  const labels: Record<ScoreConfidence, string> = {
+    high: 'High conf.',
+    medium: 'Med conf.',
+    low: 'Low conf. (incomplete JD)',
+  };
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] whitespace-nowrap ${styles[confidence]}`}
+      title={reason || labels[confidence]}
+    >
+      {labels[confidence]}
+    </span>
+  );
+}
+
 export function WorkPermitBadge({ status }: { status: WorkPermitCategory }) {
   switch (status) {
+    case 'Work permit confirmed':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 text-xs font-medium text-emerald-200">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+          Permit confirmed
+        </span>
+      );
     case 'Sponsorship explicitly offered':
       return (
         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-300">

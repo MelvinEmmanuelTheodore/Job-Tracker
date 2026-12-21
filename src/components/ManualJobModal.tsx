@@ -248,6 +248,7 @@ export function ManualJobModal({ open, profile, onClose, onAdd }: ManualJobModal
               className="select-base"
             >
               <option value="Not verified">Auto-detect / Not verified</option>
+              <option value="Work permit confirmed">Work permit confirmed</option>
               <option value="Sponsorship explicitly offered">Sponsorship explicitly offered</option>
               <option value="Sponsorship potentially available">Sponsorship potentially available</option>
               <option value="Existing work authorisation required">Existing work authorisation required</option>

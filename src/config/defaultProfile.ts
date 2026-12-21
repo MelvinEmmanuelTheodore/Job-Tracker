@@ -1,4 +1,9 @@
-import type { CareerTrackId, MatchingWeights, UserProfile } from '../types/index.ts';
+import type {
+  CareerTrackId,
+  LocationPreferences,
+  MatchingWeights,
+  UserProfile,
+} from '../types/index.ts';
 
 export const TRACK_META: Record<
   CareerTrackId,
@@ -16,7 +21,7 @@ export const TRACK_META: Record<
     id: 'track_a_pm',
     shortLabel: 'Track A · PM',
     label: 'Project Management & Delivery',
-    description: 'Engineering project delivery, program coordination, technical operations',
+    description: 'Technical/engineering project delivery, program coordination, operations',
     colorHex: '#38bdf8',
     badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
     dotClass: 'bg-sky-400',
@@ -25,7 +30,7 @@ export const TRACK_META: Record<
     id: 'track_b_eng',
     shortLabel: 'Track B · Eng',
     label: 'Automotive & Mechanical Eng',
-    description: 'Product, R&D, validation, testing, manufacturing & systems engineering',
+    description: 'Automotive, mechanical, product, R&D, validation, testing & manufacturing',
     colorHex: '#a78bfa',
     badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
     dotClass: 'bg-violet-400',
@@ -48,6 +53,17 @@ export const DEFAULT_WEIGHTS: MatchingWeights = {
   careerTrackRelevance: 15,
   experienceLevel: 10,
   languageRelocation: 5,
+};
+
+export const DEFAULT_LOCATION_PREFERENCES: LocationPreferences = {
+  highPriorityRegions: ['Europe', 'Asia'],
+  highPriorityCountries: [],
+  lowPriorityCountries: ['United States'],
+  adjustments: {
+    high: 10,
+    standard: 0,
+    low: -15,
+  },
 };
 
 export const DEFAULT_TARGET_COUNTRIES: string[] = [
@@ -92,7 +108,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   fullName: 'Automotive & Mechanical Engineering Candidate',
   headline:
     'Automotive Technical Project Delivery (~6 yrs) · MSc Automotive Engineering (Leeds) · Transitioning into Engineering, R&D & CAD',
-  totalExperienceYears: 5.9, // ~5 years 11 months
+  totalExperienceYears: 5.9,
   education: [
     {
       degree: 'MSc Automotive Engineering',
@@ -175,5 +191,5 @@ export const DEFAULT_PROFILE: UserProfile = {
     track_c_cad: true,
   },
   weights: DEFAULT_WEIGHTS,
+  locationPreferences: DEFAULT_LOCATION_PREFERENCES,
 };
-

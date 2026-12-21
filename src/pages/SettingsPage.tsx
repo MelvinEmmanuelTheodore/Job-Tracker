@@ -3,6 +3,9 @@ import {
   CheckCircle2,
   Database,
   Download,
+  ExternalLink,
+  FileSpreadsheet,
+  Globe2,
   HardDrive,
   Plus,
   RotateCcw,
@@ -23,10 +26,17 @@ import type {
 import sourcesConfig from '../config/sources.json';
 import { DEFAULT_PROFILE, TRACK_META } from '../config/defaultProfile.ts';
 import { formatDateTime } from '../utils/format.ts';
-import { buildExportBundle, parseImportBundle, triggerJsonDownload } from '../services/storage.ts';
+import {
+  buildApplicationsCsv,
+  buildExportBundle,
+  parseImportBundle,
+  triggerCsvDownload,
+  triggerJsonDownload,
+} from '../services/storage.ts';
 
 interface SettingsPageProps {
   profile: UserProfile;
+  jobs: Job[];
   applications: Record<string, ApplicationRecord>;
   manualJobs: Job[];
   metadata: CollectionMetadata | null;
@@ -41,6 +51,7 @@ interface SettingsPageProps {
 
 export function SettingsPage({
   profile,
+  jobs,
   applications,
   manualJobs,
   metadata,
@@ -52,6 +63,7 @@ export function SettingsPage({
   const [newSkillName, setNewSkillName] = useState('');
   const [newSkillLevel, setNewSkillLevel] = useState<SkillLevel>('professional');
   const [newCountry, setNewCountry] = useState('');
+  const [newLowCountry, setNewLowCountry] = useState('');
   const [newLang, setNewLang] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
@@ -129,7 +141,14 @@ export function SettingsPage({
     const bundle = buildExportBundle(applications, manualJobs, profile);
     const stamp = new Date().toISOString().slice(0, 10);
     triggerJsonDownload(bundle, `job-radar-backup-${stamp}.json`);
-    showNotice('ok', 'Backup JSON downloaded.');
+    showNotice('ok', 'Backup JSON downloaded (includes resume filenames & tracking data).');
+  };
+
+  const handleExportCsv = () => {
+    const csv = buildApplicationsCsv(applications, jobs);
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerCsvDownload(csv, `job-radar-applications-${stamp}.csv`);
+    showNotice('ok', 'Google Sheets–compatible CSV downloaded.');
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -142,7 +161,9 @@ export function SettingsPage({
         showNotice('err', parsed.error);
       } else {
         onImportData(parsed);
-        showNotice('ok', 'Backup imported and merged successfully.');
+        const appCount = Object.keys(parsed.applications ?? {}).length;
+        const mjCount = (parsed.manualJobs ?? []).length;
+        showNotice('ok', `Imported ${appCount} application record(s), ${mjCount} manual job(s)${parsed.profile ? ', and profile settings' : ''}.`);
       }
     } catch {
       showNotice('err', 'Could not read the selected file.');
@@ -439,6 +460,171 @@ export function SettingsPage({
         </div>
       </section>
 
+      {/* Location Priorities (separate from Career Fit Score) */}
+      <section className="card-base p-5">
+        <div className="flex items-start gap-2.5">
+          <Globe2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-100">Location Priority & Discovery Ranking</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Adjusts <strong>Discovery Ranking</strong> only — your <strong>Career Fit Score (0–100)</strong> stays pure and unchanged. Lower-priority countries remain eligible and are never hidden.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-emerald-300">
+              <span>High Priority Regions</span>
+              <input
+                type="number"
+                value={profile.locationPreferences.adjustments.high}
+                onChange={(e) =>
+                  onUpdateProfile({
+                    ...profile,
+                    locationPreferences: {
+                      ...profile.locationPreferences,
+                      adjustments: {
+                        ...profile.locationPreferences.adjustments,
+                        high: Number.parseInt(e.target.value, 10) || 0,
+                      },
+                    },
+                  })
+                }
+                className="w-16 rounded border border-slate-700 bg-surface-950 px-1.5 py-0.5 text-right font-mono text-emerald-300"
+              />
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-2 text-xs text-slate-200">
+              {['Europe', 'Asia', 'Other'].map((reg) => {
+                const checked = profile.locationPreferences.highPriorityRegions.includes(reg);
+                return (
+                  <label key={reg} className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? Array.from(new Set([...profile.locationPreferences.highPriorityRegions, reg]))
+                          : profile.locationPreferences.highPriorityRegions.filter((r) => r !== reg);
+                        onUpdateProfile({
+                          ...profile,
+                          locationPreferences: { ...profile.locationPreferences, highPriorityRegions: next },
+                        });
+                      }}
+                      className="accent-emerald-500"
+                    />
+                    {reg}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-700 bg-surface-950/60 p-3.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+              <span>Standard Adjustment</span>
+              <input
+                type="number"
+                value={profile.locationPreferences.adjustments.standard}
+                onChange={(e) =>
+                  onUpdateProfile({
+                    ...profile,
+                    locationPreferences: {
+                      ...profile.locationPreferences,
+                      adjustments: {
+                        ...profile.locationPreferences.adjustments,
+                        standard: Number.parseInt(e.target.value, 10) || 0,
+                      },
+                    },
+                  })
+                }
+                className="w-16 rounded border border-slate-700 bg-surface-950 px-1.5 py-0.5 text-right font-mono text-slate-200"
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400">
+              Applies to countries not in High Priority or Lower Priority (e.g. Canada, Australia, New Zealand, UAE).
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-3.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
+              <span>Lower Priority Countries</span>
+              <input
+                type="number"
+                value={profile.locationPreferences.adjustments.low}
+                onChange={(e) =>
+                  onUpdateProfile({
+                    ...profile,
+                    locationPreferences: {
+                      ...profile.locationPreferences,
+                      adjustments: {
+                        ...profile.locationPreferences.adjustments,
+                        low: Number.parseInt(e.target.value, 10) || 0,
+                      },
+                    },
+                  })
+                }
+                className="w-16 rounded border border-slate-700 bg-surface-950 px-1.5 py-0.5 text-right font-mono text-amber-300"
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {profile.locationPreferences.lowPriorityCountries.map((c) => (
+                <span
+                  key={c}
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-surface-950 px-2 py-0.5 text-[11px] text-amber-200"
+                >
+                  {c}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateProfile({
+                        ...profile,
+                        locationPreferences: {
+                          ...profile.locationPreferences,
+                          lowPriorityCountries: profile.locationPreferences.lowPriorityCountries.filter((x) => x !== c),
+                        },
+                      })
+                    }
+                    className="text-slate-500 hover:text-rose-300"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const val = newLowCountry.trim();
+                if (!val) return;
+                if (!profile.locationPreferences.lowPriorityCountries.includes(val)) {
+                  onUpdateProfile({
+                    ...profile,
+                    locationPreferences: {
+                      ...profile.locationPreferences,
+                      lowPriorityCountries: [...profile.locationPreferences.lowPriorityCountries, val],
+                    },
+                  });
+                }
+                setNewLowCountry('');
+              }}
+              className="mt-2 flex gap-1.5"
+            >
+              <input
+                type="text"
+                value={newLowCountry}
+                onChange={(e) => setNewLowCountry(e.target.value)}
+                placeholder="Add country..."
+                className="input-base py-1 text-xs"
+              />
+              <button type="submit" className="btn-secondary shrink-0 px-2 py-1 text-xs">
+                Add
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
       {/* Target Countries */}
       <section className="card-base p-5">
         <h2 className="text-base font-semibold text-slate-100">
@@ -498,6 +684,10 @@ export function SettingsPage({
             <Download className="h-4 w-4" />
             Export Backup (JSON)
           </button>
+          <button type="button" onClick={handleExportCsv} className="btn-secondary text-xs sm:text-sm">
+            <FileSpreadsheet className="h-4 w-4" />
+            Export CSV (Sheets)
+          </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -545,38 +735,64 @@ export function SettingsPage({
           </p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-xs">
+          <table className="w-full min-w-[820px] text-left text-xs">
             <thead className="border-b border-slate-800 bg-surface-950/60 text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
-                <th className="px-4 py-3 font-medium">Source</th>
+                <th className="px-4 py-3 font-medium">Source & Link</th>
                 <th className="px-4 py-3 font-medium">Type</th>
-                <th className="px-4 py-3 font-medium">Region</th>
-                <th className="px-4 py-3 font-medium">Mode</th>
+                <th className="px-4 py-3 font-medium">Countries Covered</th>
+                <th className="px-4 py-3 font-medium">Classification</th>
                 <th className="px-4 py-3 font-medium">Last Run</th>
-                <th className="px-4 py-3 font-medium">Result / Error</th>
+                <th className="px-4 py-3 font-medium">Result / Collected</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
               {sourcesConfig.map((src) => {
                 const run = sourceRunMap.get(src.id);
+                const cls = (src as { classification?: string }).classification ?? (src.automated ? 'automated_api' : 'manual_only');
+                const badgeClass =
+                  cls === 'automated_api' && src.active
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : cls === 'employer_discovery'
+                    ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                    : cls === 'not_relevant'
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                    : cls === 'unavailable'
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                    : 'border-slate-700 bg-slate-800 text-slate-400';
+                const badgeLabel =
+                  cls === 'automated_api' && src.active
+                    ? 'Automated API'
+                    : cls === 'automated_api' && !src.active
+                    ? 'Disabled'
+                    : cls === 'employer_discovery'
+                    ? 'Employer Discovery'
+                    : cls === 'not_relevant'
+                    ? 'Not Relevant'
+                    : cls === 'unavailable'
+                    ? 'Unavailable'
+                    : 'Manual Only';
+
                 return (
                   <tr key={src.id} className="hover:bg-surface-850/40">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-100">{src.name}</div>
-                      {src.notes && <div className="mt-0.5 max-w-xs text-[11px] text-slate-500">{src.notes}</div>}
+                      <a
+                        href={src.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-slate-100 hover:text-sky-300"
+                      >
+                        {src.name}
+                        <ExternalLink className="h-3 w-3 shrink-0 opacity-65" />
+                      </a>
+                      {src.notes && <div className="mt-0.5 max-w-sm text-[11px] text-slate-500">{src.notes}</div>}
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-slate-300">{src.type}</td>
                     <td className="px-4 py-3 text-slate-400">{src.countryOrRegion}</td>
                     <td className="px-4 py-3">
-                      {src.automated ? (
-                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
-                          Automated
-                        </span>
-                      ) : (
-                        <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400">
-                          Manual Only
-                        </span>
-                      )}
+                      <span className={`inline-flex whitespace-nowrap rounded border px-2 py-0.5 text-[11px] ${badgeClass}`}>
+                        {badgeLabel}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-slate-400">
                       {run?.lastSuccessfulCollection ? formatDateTime(run.lastSuccessfulCollection) : '—'}
@@ -584,18 +800,23 @@ export function SettingsPage({
                     <td className="px-4 py-3">
                       {run?.status === 'success' ? (
                         <span className="inline-flex items-center gap-1 text-emerald-300">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {run.jobsKept} kept / {run.jobsFetched} fetched
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {run.jobsKept} kept / {run.jobsFetched} fetched
+                            {typeof run.descriptionsFetched === 'number' && (
+                              <span className="text-slate-400"> ({run.descriptionsFetched} JD)</span>
+                            )}
+                          </span>
                         </span>
                       ) : run?.status === 'failed' ? (
                         <span className="inline-flex items-center gap-1 text-rose-300" title={run.lastError ?? ''}>
                           <XCircle className="h-3.5 w-3.5 shrink-0" />
                           {run.lastError ?? 'Failed'}
                         </span>
-                      ) : src.automated ? (
+                      ) : src.active ? (
                         <span className="text-slate-500">Not run yet</span>
                       ) : (
-                        <span className="text-slate-500">Manual entry</span>
+                        <span className="text-slate-500">{badgeLabel}</span>
                       )}
                     </td>
                   </tr>

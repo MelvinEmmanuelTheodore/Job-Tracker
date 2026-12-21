@@ -16,7 +16,14 @@ import {
 } from 'lucide-react';
 import type { ApplicationRecord, ApplicationStatus, Job } from '../types/index.ts';
 import { formatDate } from '../utils/format.ts';
-import { MatchBadge, ScoreRing, TrackBadge, WorkPermitBadge } from './ui.tsx';
+import {
+  ConfidenceBadge,
+  LocationPriorityBadge,
+  MatchBadge,
+  ScoreRing,
+  TrackBadge,
+  WorkPermitBadge,
+} from './ui.tsx';
 
 const ALL_STATUSES: ApplicationStatus[] = [
   'New',
@@ -53,6 +60,7 @@ export function JobDetailDrawer({
   const [followUpDate, setFollowUpDate] = useState('');
   const [interviewDate, setInterviewDate] = useState('');
   const [cvVersion, setCvVersion] = useState('');
+  const [resumeFileName, setResumeFileName] = useState('');
   const [coverLetterNotes, setCoverLetterNotes] = useState('');
   const [notes, setNotes] = useState('');
   const [savedToast, setSavedToast] = useState(false);
@@ -65,6 +73,7 @@ export function JobDetailDrawer({
     setFollowUpDate(application?.followUpDate ?? '');
     setInterviewDate(application?.interviewDate ?? '');
     setCvVersion(application?.cvVersion ?? '');
+    setResumeFileName(application?.resumeFileName ?? '');
     setCoverLetterNotes(application?.coverLetterNotes ?? '');
     setNotes(application?.notes ?? '');
     setSavedToast(false);
@@ -85,6 +94,9 @@ export function JobDetailDrawer({
       followUpDate: followUpDate || undefined,
       interviewDate: interviewDate || undefined,
       cvVersion: cvVersion.trim() || undefined,
+      resumeFileName: resumeFileName.trim() || undefined,
+      driveResumeUrl: application?.driveResumeUrl,
+      externalSheetRowId: application?.externalSheetRowId,
       coverLetterNotes: coverLetterNotes.trim() || undefined,
       notes: notes.trim() || undefined,
       updatedAt: new Date().toISOString(),
@@ -130,6 +142,16 @@ export function JobDetailDrawer({
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <TrackBadge track={job.careerTrack} />
                 <MatchBadge category={job.match.category} score={job.match.score} />
+                {job.locationPriority !== undefined && job.locationAdjustment !== undefined && (
+                  <LocationPriorityBadge
+                    priority={job.locationPriority}
+                    adjustment={job.locationAdjustment}
+                  />
+                )}
+                <ConfidenceBadge
+                  confidence={job.match.confidence}
+                  reason={job.match.confidenceReason}
+                />
                 <WorkPermitBadge status={job.workPermitStatus} />
               </div>
             </div>
@@ -247,10 +269,19 @@ export function JobDetailDrawer({
           {/* Match Breakdown & Honest Explanation */}
           <section className="rounded-xl border border-slate-800 bg-surface-900 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-100">Match Evaluation</h3>
+              <h3 className="text-sm font-semibold text-slate-100">Career Fit Evaluation</h3>
               <span className="font-mono text-xs text-slate-400">
-                Score: <strong className="text-slate-100">{job.match.score}/100</strong> ({job.match.category})
+                Career Fit: <strong className="text-slate-100">{job.match.score}/100</strong> ({job.match.category})
+                {job.discoveryScore !== undefined && (
+                  <>
+                    {' · '}Discovery Rank: <strong className="text-sky-300">{job.discoveryScore}</strong>
+                  </>
+                )}
               </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+              <ConfidenceBadge confidence={job.match.confidence} reason={job.match.confidenceReason} />
+              <span>{job.match.confidenceReason}</span>
             </div>
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -414,13 +445,25 @@ export function JobDetailDrawer({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-400">CV Version Used</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-400">CV Version Label</label>
                   <input
                     type="text"
                     value={cvVersion}
                     onChange={(e) => setCvVersion(e.target.value)}
-                    placeholder="e.g. CV_PM_EU_v3.pdf"
+                    placeholder="e.g. Track A — Automotive PM v3"
                     className="input-base"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-400">
+                    Resume Filename (local reference only — do not paste full file paths)
+                  </label>
+                  <input
+                    type="text"
+                    value={resumeFileName}
+                    onChange={(e) => setResumeFileName(e.target.value)}
+                    placeholder="e.g. Automotive_Engineer_Bosch_Dec2026.pdf"
+                    className="input-base font-mono text-xs"
                   />
                 </div>
               </div>

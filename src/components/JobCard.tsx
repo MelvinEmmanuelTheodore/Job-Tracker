@@ -9,7 +9,15 @@ import {
 } from 'lucide-react';
 import type { ApplicationRecord, Job } from '../types/index.ts';
 import { relativeDate } from '../utils/format.ts';
-import { MatchBadge, ScoreRing, StatusBadge, TrackBadge, WorkPermitBadge } from './ui.tsx';
+import {
+  ConfidenceBadge,
+  LocationPriorityBadge,
+  MatchBadge,
+  ScoreRing,
+  StatusBadge,
+  TrackBadge,
+  WorkPermitBadge,
+} from './ui.tsx';
 
 interface JobCardProps {
   job: Job;
@@ -78,17 +86,34 @@ export function JobCard({ job, application, onSelect, onToggleSave }: JobCardPro
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <TrackBadge track={job.careerTrack} />
-              <div className="sm:hidden">
-                <MatchBadge category={job.match.category} score={job.match.score} />
-              </div>
-              <div className="hidden sm:block">
-                <MatchBadge category={job.match.category} score={job.match.score} />
-              </div>
+              <MatchBadge category={job.match.category} score={job.match.score} />
+              {job.locationPriority !== undefined && job.locationAdjustment !== undefined && (
+                <LocationPriorityBadge
+                  priority={job.locationPriority}
+                  adjustment={job.locationAdjustment}
+                />
+              )}
+              {job.match.confidence === 'low' && (
+                <ConfidenceBadge confidence="low" reason={job.match.confidenceReason} />
+              )}
               <WorkPermitBadge status={job.workPermitStatus} />
               {application && application.status !== 'New' && (
                 <StatusBadge status={application.status} />
               )}
             </div>
+            {job.discoveryScore !== undefined && (
+              <div className="mt-1.5 text-[11px] text-slate-500">
+                Career Fit: <span className="font-mono text-slate-300">{job.match.score}</span>
+                {' · '}
+                Discovery Rank: <span className="font-mono text-sky-300">{job.discoveryScore}</span>
+                {job.salaryRange !== 'Not specified' && (
+                  <>
+                    {' · '}
+                    <span className="text-emerald-300/90">{job.salaryRange}</span>
+                  </>
+                )}
+              </div>
+            )}
 
             {(job.match.strengths[0] || job.match.gaps[0]) && (
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">

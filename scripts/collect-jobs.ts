@@ -8,12 +8,14 @@ import type {
 } from '../src/types/index.ts';
 import { DEFAULT_PROFILE } from '../src/config/defaultProfile.ts';
 import { COUNTRY_INTELLIGENCE } from '../src/config/countries.ts';
-import { isRelevantEngineeringOrPmJob } from '../src/utils/matching.ts';
+import { classifyTrackWithGate } from '../src/utils/matching.ts';
 import { collectGreenhouse } from './collectors/greenhouse.ts';
 import { collectLever } from './collectors/lever.ts';
 import { collectAshby } from './collectors/ashby.ts';
 import { collectSmartRecruiters } from './collectors/smartrecruiters.ts';
 import { collectArbeitnow } from './collectors/arbeitnow.ts';
+import { collectJobTechSweden } from './collectors/jobtech.ts';
+import { collectMyCareersFuture } from './collectors/mycareersfuture.ts';
 import { sleep, type RawCollectedJob } from './collectors/http.ts';
 import { normalizeRawJob } from './normalizers/normalize.ts';
 import { deduplicateJobs } from './deduplication/dedup.ts';
@@ -49,6 +51,10 @@ async function runSource(source: JobSourceConfig): Promise<RawCollectedJob[]> {
       return collectSmartRecruiters(source);
     case 'arbeitnow':
       return collectArbeitnow(source);
+    case 'jobtech_se':
+      return collectJobTechSweden(source);
+    case 'mycareersfuture':
+      return collectMyCareersFuture(source);
     case 'manual_only':
     default:
       return [];
@@ -102,12 +108,15 @@ async function main() {
         id: source.id,
         name: source.name,
         type: source.type,
+        classification: source.classification,
+        website: source.website,
         countryOrRegion: source.countryOrRegion,
         automated: false,
         active: false,
         status: 'manual_only',
         jobsFetched: 0,
         jobsKept: 0,
+        descriptionsFetched: 0,
         lastSuccessfulCollection: null,
         lastError: null,
         durationMs: 0,
@@ -120,12 +129,15 @@ async function main() {
         id: source.id,
         name: source.name,
         type: source.type,
+        classification: source.classification,
+        website: source.website,
         countryOrRegion: source.countryOrRegion,
         automated: true,
         active: false,
         status: 'skipped',
         jobsFetched: 0,
         jobsKept: 0,
+        descriptionsFetched: 0,
         lastSuccessfulCollection: prevSourceSuccess.get(source.id) ?? null,
         lastError: null,
         durationMs: 0,
@@ -137,18 +149,21 @@ async function main() {
     try {
       console.log(`[collect] Fetching ${source.name} (${source.type})...`);
       const rawJobs = await runSource(source);
-      const relevant = rawJobs.filter((rj) => isRelevantEngineeringOrPmJob(rj.title, rj.description));
       const nowIso = new Date().toISOString();
+      let kept = 0;
+      let descsFetched = 0;
 
-      for (const rj of relevant) {
+      for (const rj of rawJobs) {
+        if (rj.description && rj.description.trim().length >= 180) descsFetched++;
+        const gated = classifyTrackWithGate(rj.title, rj.description);
+        if (gated === 'irrelevant') continue;
+
         const normalized = normalizeRawJob(rj, DEFAULT_PROFILE, nowIso);
-        // Preserve original dateCollected if previously seen
         const prev = previousById.get(normalized.id);
-        if (prev) {
-          normalized.dateCollected = prev.dateCollected;
-        }
+        if (prev) normalized.dateCollected = prev.dateCollected;
         freshlyNormalized.push(normalized);
         freshIds.add(normalized.id);
+        kept++;
       }
 
       anySourceSucceeded = true;
@@ -156,19 +171,22 @@ async function main() {
 
       const durationMs = Date.now() - t0;
       console.log(
-        `[collect]   ✓ ${source.name}: fetched ${rawJobs.length}, kept ${relevant.length} relevant (${durationMs}ms)`
+        `[collect]   ✓ ${source.name}: fetched ${rawJobs.length}, kept ${kept} relevant, ${descsFetched} w/ desc (${durationMs}ms)`
       );
 
       sourceResults.push({
         id: source.id,
         name: source.name,
         type: source.type,
+        classification: source.classification,
+        website: source.website,
         countryOrRegion: source.countryOrRegion,
         automated: true,
         active: true,
         status: 'success',
         jobsFetched: rawJobs.length,
-        jobsKept: relevant.length,
+        jobsKept: kept,
+        descriptionsFetched: descsFetched,
         lastSuccessfulCollection: nowIso,
         lastError: null,
         durationMs,
@@ -182,36 +200,38 @@ async function main() {
         id: source.id,
         name: source.name,
         type: source.type,
+        classification: source.classification,
+        website: source.website,
         countryOrRegion: source.countryOrRegion,
         automated: true,
         active: true,
         status: 'failed',
         jobsFetched: 0,
         jobsKept: 0,
+        descriptionsFetched: 0,
         lastSuccessfulCollection: prevSourceSuccess.get(source.id) ?? null,
         lastError: errMsg,
         durationMs,
       });
     }
 
-    // Polite pause between sources
     await sleep(300);
   }
 
-  // Merge: keep jobs from failed sources as-is; mark vanished jobs from succeeded sources as 'closed'
+  // Merge: keep jobs from failed sources as unknown; mark vanished jobs from succeeded sources as closed
+  // Do NOT resurrect old irrelevant postings that fail the tightened gate!
   const mergedCandidates: Job[] = [...freshlyNormalized];
   for (const prev of previousJobs) {
     if (prev.isSample) continue;
     if (freshIds.has(prev.id)) continue;
+    if (classifyTrackWithGate(prev.title, prev.description) === 'irrelevant') continue;
 
     if (succeededSourceNames.has(prev.sourceName)) {
-      // Source succeeded and this posting is no longer listed -> mark closed (keep for historical tracking)
       mergedCandidates.push({
         ...prev,
         status: prev.status === 'active' ? 'closed' : prev.status,
       });
-    } else {
-      // Source failed or was skipped -> preserve existing record without falsely closing it
+    } else if (sources.some((s) => s.active && s.name === prev.sourceName)) {
       mergedCandidates.push({
         ...prev,
         status: prev.status === 'active' ? 'unknown' : prev.status,
@@ -222,10 +242,13 @@ async function main() {
   const validated = validateJobs(mergedCandidates);
   const { unique, duplicatesSkipped } = deduplicateJobs(validated);
 
-  // Sort by match score desc, then posting date desc
+  // Sort by Overall Discovery Ranking desc, then Career Fit desc, then posting date desc
   unique.sort((a, b) => {
     if (a.status === 'active' && b.status !== 'active') return -1;
     if (b.status === 'active' && a.status !== 'active') return 1;
+    const daScore = a.discoveryScore ?? a.match.score;
+    const dbScore = b.discoveryScore ?? b.match.score;
+    if (dbScore !== daScore) return dbScore - daScore;
     if (b.match.score !== a.match.score) return b.match.score - a.match.score;
     const da = a.postingDate ? new Date(a.postingDate).getTime() : 0;
     const db = b.postingDate ? new Date(b.postingDate).getTime() : 0;
@@ -239,7 +262,6 @@ async function main() {
 
   const metadata: CollectionMetadata = {
     lastAttemptedAt: startedAt,
-    // Do NOT update lastSuccessfulAt if every automated source failed
     lastSuccessfulAt: anySourceSucceeded ? new Date().toISOString() : previousMeta?.lastSuccessfulAt ?? null,
     scheduleUtc: SCHEDULE_UTC,
     scheduleLocalNote: SCHEDULE_LOCAL_NOTE,
@@ -251,10 +273,9 @@ async function main() {
     failedSourcesCount,
     sources: sourceResults,
     containsSampleData: false,
-    collectorVersion: '1.0.0',
+    collectorVersion: '2.0.0',
   };
 
-  // Only overwrite jobs.json if at least one source succeeded OR no jobs.json existed yet
   if (anySourceSucceeded || previousJobs.length === 0) {
     await writeFile(JOBS_PATH, JSON.stringify(unique, null, 2), 'utf-8');
   }
@@ -266,11 +287,9 @@ async function main() {
   console.log(`  New jobs added: ${newJobsAdded}`);
   console.log(`  Duplicates skipped: ${duplicatesSkipped}`);
   console.log(`  Failed sources: ${failedSourcesCount}`);
-  console.log(`  Any source succeeded: ${anySourceSucceeded}`);
 }
 
 main().catch((err) => {
   console.error('[collect] Fatal collector error:', err);
   process.exit(1);
 });
-
