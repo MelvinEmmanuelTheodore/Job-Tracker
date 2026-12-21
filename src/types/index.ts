@@ -1,0 +1,229 @@
+export type CareerTrackId = 'track_a_pm' | 'track_b_eng' | 'track_c_cad';
+
+export type MatchCategory = 'Strong Match' | 'Possible Match' | 'Low Match';
+
+export type WorkPermitCategory =
+  | 'Sponsorship explicitly offered'
+  | 'Sponsorship potentially available'
+  | 'Existing work authorisation required'
+  | 'Not specified'
+  | 'Not verified';
+
+export type JobStatus = 'active' | 'expired' | 'closed' | 'unknown';
+
+export type WorkArrangement = 'Remote' | 'Hybrid' | 'On-site' | 'Not specified';
+
+export type ApplicationStatus =
+  | 'New'
+  | 'Interested'
+  | 'Saved'
+  | 'Applied'
+  | 'Interview'
+  | 'Rejected'
+  | 'Closed';
+
+export type SkillLevel = 'professional' | 'academic_project' | 'developing';
+
+export interface SkillEntry {
+  name: string;
+  level: SkillLevel;
+  notes?: string;
+}
+
+export interface ExperienceItem {
+  company: string;
+  role: string;
+  durationYears: number;
+  summary: string;
+  highlights: string[];
+  domain: 'automotive_pm' | 'automotive_ops' | 'mechanical_design' | 'other';
+}
+
+export interface MatchingWeights {
+  experienceRelevance: number; // default 30
+  technicalSkills: number;     // default 25
+  education: number;           // default 15
+  careerTrackRelevance: number;// default 15
+  experienceLevel: number;     // default 10
+  languageRelocation: number;  // default 5
+}
+
+export interface UserProfile {
+  fullName: string;
+  headline: string;
+  totalExperienceYears: number;
+  education: Array<{
+    degree: string;
+    institution: string;
+    country: string;
+    field: string;
+  }>;
+  experience: ExperienceItem[];
+  skills: SkillEntry[];
+  languagesKnown: string[];
+  targetCountries: string[];
+  enabledTracks: Record<CareerTrackId, boolean>;
+  weights: MatchingWeights;
+}
+
+export interface ScoreBreakdownItem {
+  key: keyof MatchingWeights;
+  label: string;
+  rawScore: number;   // 0..100
+  weight: number;     // percentage
+  weighted: number;   // contribution
+  detail: string;
+}
+
+export interface MatchResult {
+  score: number; // 0..100
+  category: MatchCategory;
+  strengths: string[];
+  gaps: string[];
+  matchedSkills: Array<{ name: string; level: SkillLevel; mandatory: boolean }>;
+  missingSkills: Array<{ name: string; mandatory: boolean }>;
+  breakdown: ScoreBreakdownItem[];
+  disclaimer: string;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  company: string;
+  companyWebsite: string;
+  url: string;
+  country: string;
+  region: string;
+  city: string;
+  workArrangement: WorkArrangement;
+  careerTrack: CareerTrackId;
+  description: string;
+  requiredQualifications: string[];
+  preferredQualifications: string[];
+  requiredExperience: string;
+  requiredExperienceYears: number | null;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  requiredLanguage: string;
+  englishRequirement: string;
+  localLanguageRequirement: string;
+  workPermitStatus: WorkPermitCategory;
+  workPermitNotes: string;
+  salaryRange: string;
+  currency: string;
+  employmentType: string;
+  postingDate: string | null;
+  closingDate: string | null;
+  sourceName: string;
+  sourceType: string;
+  dateCollected: string;
+  lastVerifiedDate: string;
+  status: JobStatus;
+  match: MatchResult;
+  isManual?: boolean;
+  isSample?: boolean;
+}
+
+export interface ApplicationRecord {
+  jobId: string;
+  status: ApplicationStatus;
+  saved: boolean;
+  applicationDate?: string;
+  recruiterName?: string;
+  followUpDate?: string;
+  interviewDate?: string;
+  cvVersion?: string;
+  coverLetterNotes?: string;
+  notes?: string;
+  updatedAt: string;
+}
+
+export type SourceType =
+  | 'greenhouse'
+  | 'lever'
+  | 'ashby'
+  | 'smartrecruiters'
+  | 'arbeitnow'
+  | 'manual_only';
+
+export interface JobSourceConfig {
+  id: string;
+  name: string;
+  type: SourceType;
+  endpoint: string;
+  website: string;
+  countryOrRegion: string;
+  company?: string;
+  token?: string;
+  automated: boolean;
+  active: boolean;
+  notes?: string;
+}
+
+export interface SourceRunResult {
+  id: string;
+  name: string;
+  type: SourceType;
+  countryOrRegion: string;
+  automated: boolean;
+  active: boolean;
+  status: 'success' | 'failed' | 'skipped' | 'manual_only';
+  jobsFetched: number;
+  jobsKept: number;
+  lastSuccessfulCollection: string | null;
+  lastError: string | null;
+  durationMs: number;
+}
+
+export interface CollectionMetadata {
+  lastAttemptedAt: string | null;
+  lastSuccessfulAt: string | null;
+  scheduleUtc: string;
+  scheduleLocalNote: string;
+  totalJobsCollected: number;
+  totalActiveJobs: number;
+  newJobsAdded: number;
+  duplicatesSkipped: number;
+  expiredOrClosedCount: number;
+  failedSourcesCount: number;
+  sources: SourceRunResult[];
+  containsSampleData: boolean;
+  collectorVersion: string;
+}
+
+export interface CountryIntelligence {
+  country: string;
+  region: 'Europe' | 'Asia' | 'Other';
+  industryPresence: string;
+  marketObservations: string;
+  commonLanguages: string;
+  englishEnvironment: string;
+  workPermitRoute: string;
+  officialImmigrationLink: string;
+  officialSourceName: string;
+  lastVerifiedDate: string;
+  verificationStatus: 'Official link provided — verify current rules before applying';
+}
+
+export interface JobFilters {
+  search: string;
+  country: string;
+  region: string;
+  track: string;
+  matchCategory: string;
+  experience: string;
+  language: string;
+  workPermit: string;
+  postingDate: string;
+  applicationStatus: string;
+  sortBy: 'match_desc' | 'newest' | 'company_asc';
+}
+
+export type PageId =
+  | 'overview'
+  | 'discover'
+  | 'saved'
+  | 'applications'
+  | 'countries'
+  | 'settings';
+
