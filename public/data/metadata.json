@@ -1,19 +1,19 @@
 {
-  "lastAttemptedAt": "2026-12-21T17:22:23.654Z",
-  "lastSuccessfulAt": "2026-12-21T17:24:05.170Z",
-  "lastVerifiedGithubActionRunAt": "2026-12-21T17:24:05.170Z",
+  "lastAttemptedAt": "2026-12-22T12:26:54.730Z",
+  "lastSuccessfulAt": "2026-12-22T12:28:34.232Z",
+  "lastVerifiedGithubActionRunAt": "2026-12-22T12:28:34.232Z",
   "lastRunExecutionSource": "github_actions",
   "lastRunStatus": "successful",
   "githubWorkflowUrl": "https://github.com/MelvinEmmanuelTheodore/Job-Tracker/actions/workflows/collect-jobs.yml",
   "scheduleUtc": "0 5 * * *",
   "scheduleLocalNote": "Daily at 05:00 UTC (~10:30 AM IST)",
-  "totalJobsCollected": 848,
-  "totalActiveJobs": 833,
-  "newJobsAdded": 9,
-  "updatedJobsCount": 12,
-  "unchangedJobsCount": 812,
-  "duplicatesSkipped": 27,
-  "expiredOrClosedCount": 15,
+  "totalJobsCollected": 911,
+  "totalActiveJobs": 816,
+  "newJobsAdded": 63,
+  "updatedJobsCount": 3,
+  "unchangedJobsCount": 750,
+  "duplicatesSkipped": 29,
+  "expiredOrClosedCount": 95,
   "sourcesSucceededCount": 11,
   "failedSourcesCount": 0,
   "sources": [
@@ -27,12 +27,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 41,
-      "jobsKept": 41,
-      "descriptionsFetched": 41,
-      "lastSuccessfulCollection": "2026-12-21T17:22:41.093Z",
+      "jobsFetched": 39,
+      "jobsKept": 39,
+      "descriptionsFetched": 39,
+      "lastSuccessfulCollection": "2026-12-22T12:27:11.679Z",
       "lastError": null,
-      "durationMs": 17402
+      "durationMs": 16891
     },
     {
       "id": "sr-bosch",
@@ -44,12 +44,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 38,
-      "jobsKept": 38,
-      "descriptionsFetched": 36,
-      "lastSuccessfulCollection": "2026-12-21T17:22:57.441Z",
+      "jobsFetched": 42,
+      "jobsKept": 42,
+      "descriptionsFetched": 40,
+      "lastSuccessfulCollection": "2026-12-22T12:27:29.680Z",
       "lastError": null,
-      "durationMs": 16035
+      "durationMs": 17695
     },
     {
       "id": "sr-continental",
@@ -61,12 +61,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 13,
-      "jobsKept": 13,
-      "descriptionsFetched": 13,
-      "lastSuccessfulCollection": "2026-12-21T17:23:04.454Z",
+      "jobsFetched": 14,
+      "jobsKept": 14,
+      "descriptionsFetched": 14,
+      "lastSuccessfulCollection": "2026-12-22T12:27:36.937Z",
       "lastError": null,
-      "durationMs": 6698
+      "durationMs": 6938
     },
     {
       "id": "jobtech-sweden",
@@ -78,12 +78,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 120,
+      "jobsFetched": 119,
       "jobsKept": 112,
-      "descriptionsFetched": 120,
-      "lastSuccessfulCollection": "2026-12-21T17:23:14.382Z",
+      "descriptionsFetched": 119,
+      "lastSuccessfulCollection": "2026-12-22T12:27:44.886Z",
       "lastError": null,
-      "durationMs": 9694
+      "durationMs": 7715
     },
     {
       "id": "mycareersfuture-sg",
@@ -95,12 +95,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 137,
-      "jobsKept": 120,
-      "descriptionsFetched": 137,
-      "lastSuccessfulCollection": "2026-12-21T17:23:54.768Z",
+      "jobsFetched": 138,
+      "jobsKept": 119,
+      "descriptionsFetched": 138,
+      "lastSuccessfulCollection": "2026-12-22T12:28:26.097Z",
       "lastError": null,
-      "durationMs": 40082
+      "durationMs": 40908
     },
     {
       "id": "arbeitnow-europe",
@@ -112,12 +112,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 2288,
-      "jobsKept": 246,
-      "descriptionsFetched": 2287,
-      "lastSuccessfulCollection": "2026-12-21T17:23:58.684Z",
+      "jobsFetched": 2297,
+      "jobsKept": 230,
+      "descriptionsFetched": 2296,
+      "lastSuccessfulCollection": "2026-12-22T12:28:30.124Z",
       "lastError": null,
-      "durationMs": 3979
+      "durationMs": 4068
     },
     {
       "id": "ashby-wayve",
@@ -129,12 +129,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 136,
-      "jobsKept": 33,
-      "descriptionsFetched": 136,
-      "lastSuccessfulCollection": "2026-12-21T17:23:59.503Z",
+      "jobsFetched": 134,
+      "jobsKept": 32,
+      "descriptionsFetched": 134,
+      "lastSuccessfulCollection": "2026-12-22T12:28:30.952Z",
       "lastError": null,
-      "durationMs": 128
+      "durationMs": 157
     },
     {
       "id": "ashby-oxa",
@@ -149,9 +149,9 @@
       "jobsFetched": 8,
       "jobsKept": 4,
       "descriptionsFetched": 8,
-      "lastSuccessfulCollection": "2026-12-21T17:23:59.967Z",
+      "lastSuccessfulCollection": "2026-12-22T12:28:31.549Z",
       "lastError": null,
-      "durationMs": 122
+      "durationMs": 257
     },
     {
       "id": "gh-lucid",
@@ -163,12 +163,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 608,
-      "jobsKept": 173,
-      "descriptionsFetched": 608,
-      "lastSuccessfulCollection": "2026-12-21T17:24:01.091Z",
+      "jobsFetched": 612,
+      "jobsKept": 170,
+      "descriptionsFetched": 612,
+      "lastSuccessfulCollection": "2026-12-22T12:28:32.460Z",
       "lastError": null,
-      "durationMs": 1141
+      "durationMs": 928
     },
     {
       "id": "gh-sonatus",
@@ -183,9 +183,9 @@
       "jobsFetched": 12,
       "jobsKept": 5,
       "descriptionsFetched": 12,
-      "lastSuccessfulCollection": "2026-12-21T17:24:01.758Z",
+      "lastSuccessfulCollection": "2026-12-22T12:28:33.145Z",
       "lastError": null,
-      "durationMs": 50
+      "durationMs": 70
     },
     {
       "id": "lever-zoox",
@@ -197,12 +197,12 @@
       "automated": true,
       "active": true,
       "status": "success",
-      "jobsFetched": 274,
-      "jobsKept": 75,
-      "descriptionsFetched": 274,
-      "lastSuccessfulCollection": "2026-12-21T17:24:04.804Z",
+      "jobsFetched": 280,
+      "jobsKept": 78,
+      "descriptionsFetched": 280,
+      "lastSuccessfulCollection": "2026-12-22T12:28:33.865Z",
       "lastError": null,
-      "durationMs": 2805
+      "durationMs": 482
     },
     {
       "id": "gh-archer",
@@ -546,6 +546,24 @@
     }
   ],
   "history": [
+    {
+      "runId": "51057137726",
+      "startedAt": "2026-12-22T12:26:54.730Z",
+      "finishedAt": "2026-12-22T12:28:34.232Z",
+      "executionSource": "github_actions",
+      "triggerEvent": "schedule",
+      "githubRunId": "51057137726",
+      "githubRunUrl": "https://github.com/MelvinEmmanuelTheodore/Job-Tracker/actions/runs/51057137726",
+      "status": "successful",
+      "totalActiveJobs": 816,
+      "newJobs": 63,
+      "updatedJobs": 3,
+      "unchangedJobs": 750,
+      "closedOrExpiredJobs": 95,
+      "duplicatesSkipped": 29,
+      "sourcesSucceeded": 11,
+      "sourcesFailed": 0
+    },
     {
       "runId": "50856860551",
       "startedAt": "2026-12-21T17:22:23.654Z",
